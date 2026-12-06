@@ -141,6 +141,11 @@ def send_otp_sms(mobile: str, code: str) -> None:
     from twilio.rest import Client
     from twilio.base.exceptions import TwilioRestException
 
+    # Add this development mode bypass at the top of the function:
+    if config.APP_ENV == "development":
+        print(f"📱 [DEV MODE] Bypass SMS send to {to_number}. The OTP code is: {code}")
+        return    
+
     # Two ways to authenticate (see config.py): a scoped API key/secret pair,
     # preferred when present since it can be revoked independently of the
     # account's main auth token, or the auth token itself.
