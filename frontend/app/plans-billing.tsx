@@ -1,0 +1,164 @@
+import React, { useCallback, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { theme } from '@/src/theme';
+import { api } from '@/src/api/client';
+
+type PlanKey = 'free' | 'standard' | 'business' | 'enterprise';
+
+type Plan = {
+  name: string;
+  product_limit: number | null;
+  price_inr_month: number;
+  price_inr_year: number;
+  extras: string[];
+};
+
+const EXTRA_LABEL: Record<string, string> = {
+  visitor_analytics: 'Visitor analytics',
+  custom_domain: 'Custom domain',
+  priority_support: 'Priority support',
+};
+
+const PLAN_ORDER: PlanKey[] = ['free', 'standard', 'business', 'enterprise'];
+
+export default function PlansBilling() {
+  const router = useRouter();
+  const [plans, setPlans] = useState<Record<string, Plan> | null>(null);
+  const [current, setCurrent] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [catalog, me] = await Promise.all([api('/billing/plans', { auth: false }), api('/billing/me')]);
+      setPlans(catalog as Record<string, Plan>);
+      setCurrent(me);
+    } catch {} finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  // Native purchases (StoreKit2 / Play Billing) aren't wired up yet -- there is
+  // no web checkout for this app, upgrades only ever happen through an app
+  // store purchase from here. This is the one place that needs it plumbed in.
+  const upgrade = (planKey: PlanKey) => {
+    Alert.alert(
+      'Coming soon',
+      "In-app purchase isn't wired up in this build yet. Once it is, tapping Upgrade here will start the Apple/Google purchase flow for this plan.",
+    );
+  };
+
+  if (loading && !plans) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={theme.color.brand} /></View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <View style={styles.header}>
+        <Pressable testID="plans-back" onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
+        </Pressable>
+        <Text style={styles.title}>Plans & Billing</Text>
+        <View style={{ width: 26 }} />
+      </View>
+
+      {current ? (
+        <View style={styles.currentCard}>
+          <Text style={styles.currentLabel}>Current plan</Text>
+          <Text style={styles.currentPlan}>{current.plan_name}</Text>
+          {current.plan === 'free' && current.days_left !== null ? (
+            <Text style={[styles.currentSub, current.days_left <= 3 && styles.currentSubWarn]}>
+              {current.active
+                ? `${current.days_left} day${current.days_left === 1 ? '' : 's'} left in your free trial`
+                : 'Your free trial has ended — your store is offline until you upgrade'}
+            </Text>
+          ) : (
+            <Text style={styles.currentSub}>
+              {current.product_limit ? `Up to ${current.product_limit} products` : 'Unlimited products'}
+            </Text>
+          )}
+        </View>
+      ) : null}
+
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+        {plans && PLAN_ORDER.map((key) => {
+          const plan = plans[key];
+          if (!plan) return null;
+          const isCurrent = current?.plan === key;
+          const isFree = key === 'free';
+          return (
+            <View key={key} style={[styles.planCard, isCurrent && styles.planCardActive]} testID={`plan-${key}`}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <Text style={styles.planName}>{plan.name}</Text>
+                {isCurrent ? <View style={styles.currentPill}><Text style={styles.currentPillText}>Current</Text></View> : null}
+              </View>
+
+              {isFree ? (
+                <Text style={styles.planPrice}>Free for 10 days</Text>
+              ) : (
+                <>
+                  <Text style={styles.planPrice}>₹{plan.price_inr_month}<Text style={styles.planPriceSub}>/month</Text></Text>
+                  <Text style={styles.planPriceNote}>Billed annually at ₹{plan.price_inr_year.toLocaleString('en-IN')}/year</Text>
+                </>
+              )}
+
+              <Text style={styles.planLimit}>
+                {plan.product_limit ? `Up to ${plan.product_limit} products` : 'Unlimited products'}
+              </Text>
+
+              {plan.extras.length > 0 && (
+                <View style={{ marginTop: 8 }}>
+                  {plan.extras.map((extra) => (
+                    <View key={extra} style={styles.extraRow}>
+                      <Ionicons name="checkmark-circle" size={16} color={theme.color.success} />
+                      <Text style={styles.extraText}>{EXTRA_LABEL[extra] || extra}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {!isFree && !isCurrent ? (
+                <Pressable testID={`upgrade-${key}`} style={styles.upgradeBtn} onPress={() => upgrade(key)}>
+                  <Text style={styles.upgradeBtnText}>Upgrade</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          );
+        })}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: theme.color.surface },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
+  title: { fontSize: 17, fontWeight: '700' },
+  currentCard: { marginHorizontal: 16, backgroundColor: theme.color.brandTertiary, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.color.border },
+  currentLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
+  currentPlan: { fontSize: 20, fontWeight: '700', marginTop: 2 },
+  currentSub: { fontSize: 13, color: theme.color.onSurfaceMuted, marginTop: 4 },
+  currentSubWarn: { color: theme.color.error, fontWeight: '600' },
+  planCard: { backgroundColor: theme.color.surfaceSecondary, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.color.border, marginBottom: 12 },
+  planCardActive: { borderColor: theme.color.brand, borderWidth: 2 },
+  planName: { fontSize: 17, fontWeight: '700' },
+  planPrice: { fontSize: 24, fontWeight: '700', marginTop: 8 },
+  planPriceSub: { fontSize: 14, fontWeight: '400', color: theme.color.onSurfaceMuted },
+  planPriceNote: { fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: 2 },
+  planLimit: { fontSize: 13, color: theme.color.onSurface, marginTop: 10, fontWeight: '600' },
+  extraRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  extraText: { fontSize: 13, color: theme.color.onSurface },
+  currentPill: { backgroundColor: theme.color.brand, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  currentPillText: { color: theme.color.onBrand, fontSize: 11, fontWeight: '700' },
+  upgradeBtn: { marginTop: 14, backgroundColor: theme.color.brand, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  upgradeBtnText: { color: theme.color.onBrand, fontWeight: '700' },
+});
