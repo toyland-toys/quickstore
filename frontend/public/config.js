@@ -26,7 +26,11 @@
  *
  * Note: this is public, client-visible configuration. Never put a secret here.
  */
+// window.__QUICKSTORE_CONFIG__ = {
+//   backendUrl: "",
+//   shopOrigin: "",
+// };
 window.__QUICKSTORE_CONFIG__ = {
-  backendUrl: "",
+  backendUrl: "https://quickstore-backend-16490200569.us-central1.run.app",
   shopOrigin: "",
 };
