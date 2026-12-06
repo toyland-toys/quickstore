@@ -9,6 +9,8 @@
 # --- Tests ---
 pytest>=8.0.0
 requests>=2.31.0       # the API tests drive a running server over HTTP
+httpx>=0.27.0          # fastapi.testclient.TestClient requires it
+mongomock-motor>=0.0.29  # in-process Mongo double, for tests that don't need a live server
 
 # --- Lint / format / typecheck ---
 black>=24.1.1

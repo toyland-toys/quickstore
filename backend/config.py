@@ -129,6 +129,33 @@ OTP_MAX_ATTEMPTS = _int("OTP_MAX_ATTEMPTS", 5)
 OTP_RESEND_COOLDOWN_SECONDS = _int("OTP_RESEND_COOLDOWN_SECONDS", 45)
 
 # --------------------------------------------------------------------------
+# Subscriptions (Apple / Google Play, mobile-only billing)
+# --------------------------------------------------------------------------
+# Every seller is auto-enrolled in the free trial at signup (see plans.py for
+# the full catalogue). No web checkout exists -- paid plans are only ever
+# purchased as an Apple/Google subscription from the native app, so these
+# settings only matter once you're ready to verify real purchases.
+FREE_TRIAL_DAYS = _int("FREE_TRIAL_DAYS", 10)
+
+# Apple: your app's bundle ID, used to sanity-check that a verified transaction
+# actually belongs to this app before trusting it.
+APPLE_BUNDLE_ID = _str("APPLE_BUNDLE_ID")
+
+# Path to Apple's G3 root CA certificate (PEM), downloaded by you directly from
+# Apple -- see the comment at the top of apple_iap.py for the exact command.
+# Required before any Apple purchase/notification can be verified.
+APPLE_ROOT_CA_PATH = _str("APPLE_ROOT_CA_PATH")
+
+# Google Play: the package name, and a service account (JSON key file contents,
+# not a path) with access to the Play Developer API in Play Console ->
+# Setup -> API access. Only needed to verify/poll a purchase server-side;
+# RTDN notifications still arrive without it, but can't be confirmed against
+# Google's own records until this is set.
+GOOGLE_PLAY_PACKAGE_NAME = _str("GOOGLE_PLAY_PACKAGE_NAME")
+GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = _str("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
+GOOGLE_PLAY_CONFIGURED = bool(GOOGLE_PLAY_PACKAGE_NAME and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)
+
+# --------------------------------------------------------------------------
 # Admin (app-owner) panel login
 # --------------------------------------------------------------------------
 # Guards the /admin/* endpoints -- not a seller's own app-open PIN (that's a

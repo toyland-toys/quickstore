@@ -34,8 +34,12 @@ twilio==9.11.1
 # --- Config ---
 python-dotenv>=1.0.1
 
+# --- Subscriptions (Apple/Google Play verification) ---
+cryptography>=42.0.0   # verifies Apple's StoreKit2 JWS certificate chain
+httpx>=0.27.0           # calls the Google Play Developer API
+
 # Removed as unused after auditing every import in the codebase: pandas, numpy,
-# jq, typer, python-jose, passlib, requests-oauthlib, cryptography,
-# email-validator, tzdata, python-multipart. Together they were most of the image
-# size, and `jq` in particular needs a C toolchain and commonly fails to build on
-# ARM and Alpine. Re-add any of them here if you introduce a use for it.
+# jq, typer, python-jose, passlib, requests-oauthlib, email-validator, tzdata,
+# python-multipart. Together they were most of the image size, and `jq` in
+# particular needs a C toolchain and commonly fails to build on ARM and Alpine.
+# Re-add any of them here if you introduce a use for it.
