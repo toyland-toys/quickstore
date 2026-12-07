@@ -167,3 +167,30 @@ class TestBillingEndpoints:
         payload = base64.b64encode(j.dumps({"testNotification": {"version": "1.0"}}).encode()).decode()
         r = client.post("/api/billing/google/notifications", json={"message": {"data": payload}})
         assert r.status_code == 200
+
+
+class TestDevSubscribe:
+    def test_dev_subscribe_grants_plan_instantly(self, client):
+        token, _ = _signup(client, "+914444444441")
+        r = client.post("/api/billing/dev/subscribe", json={"plan": "enterprise"}, headers=_auth(token))
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["plan"] == "enterprise"
+        assert body["active"] is True
+        assert body["product_limit"] == 2000
+
+    def test_dev_subscribe_rejects_unknown_plan(self, client):
+        token, _ = _signup(client, "+914444444442")
+        r = client.post("/api/billing/dev/subscribe", json={"plan": "bogus"}, headers=_auth(token))
+        assert r.status_code == 400
+
+    def test_dev_subscribe_blocked_in_production(self, client, monkeypatch):
+        token, _ = _signup(client, "+914444444443")
+        monkeypatch.setattr(server.config, "IS_PRODUCTION", True)
+        r = client.post("/api/billing/dev/subscribe", json={"plan": "standard"}, headers=_auth(token))
+        assert r.status_code == 403
+
+    def test_billing_me_reports_dev_mode_flag(self, client):
+        token, _ = _signup(client, "+914444444444")
+        r = client.get("/api/billing/me", headers=_auth(token))
+        assert r.json()["dev_mode"] is True

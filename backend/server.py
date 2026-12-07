@@ -921,7 +921,42 @@ async def billing_plans():
 
 @api.get("/billing/me")
 async def billing_me(user=Depends(current_user)):
-    return entitlement.compute_status(user)
+    status = entitlement.compute_status(user)
+    # Tells the app whether it's safe to offer the dev-subscribe shortcut
+    # below instead of a real store purchase -- see that endpoint's docstring.
+    status["dev_mode"] = not config.IS_PRODUCTION
+    return status
+
+class DevSubscribeRequest(BaseModel):
+    plan: str
+
+@api.post("/billing/dev/subscribe")
+async def dev_subscribe(body: DevSubscribeRequest, user=Depends(current_user)):
+    """Instantly grants a plan with no store purchase at all, so the Plans &
+    Billing screen and its enforcement can be tested end-to-end before Apple/
+    Google products exist to purchase for real.
+
+    Hard-blocked outside development: this bypasses payment entirely, so it
+    must never be reachable once APP_ENV=production, however this endpoint
+    might get called -- there is no "trust the client" version of this check.
+    """
+    if config.IS_PRODUCTION:
+        raise HTTPException(403, "Not available in production")
+    if body.plan not in plans.PLANS:
+        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PLANS)}")
+
+    plan = plans.get_plan(body.plan)
+    duration_days = plan["duration_days"] if body.plan == plans.FREE else 365
+    period_end_iso = (datetime.now(timezone.utc) + timedelta(days=duration_days)).isoformat()
+
+    await _apply_subscription(
+        user["id"], plan=body.plan, source="dev", store_ref=f"dev-{gen_id()}",
+        product_id=f"dev_{body.plan}", period_end_iso=period_end_iso,
+    )
+    updated = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    status = entitlement.compute_status(updated)
+    status["dev_mode"] = True
+    return status
 
 @api.post("/billing/apple/verify")
 async def apple_verify(body: AppleVerifyRequest, user=Depends(current_user)):

@@ -83,6 +83,21 @@ reads. The verify/webhook endpoints (`/api/billing/apple/verify`,
 `/api/billing/google/verify`, and the two `/notifications` webhooks) need the
 setup above before they'll do anything but reject with a clear `400`.
 
+## Testing without Apple/Google (development only)
+
+`POST /api/billing/dev/subscribe` `{"plan": "standard"}` grants a plan
+instantly with no purchase at all, and `GET /api/billing/me` reports
+`dev_mode: true` whenever `APP_ENV` isn't `production`. The Plans & Billing
+screen uses that flag automatically: its "Upgrade" button calls this endpoint
+directly instead of showing the native-purchase placeholder, so the whole
+catalogue — trial banner, product caps, storefront shutoff, visitor-analytics
+gating — can be exercised end-to-end before any store product exists.
+
+This is hard-blocked server-side (`403`) the moment `APP_ENV=production`,
+regardless of what the app sends — there is no client-side flag that can
+reopen it. Don't rely on this being disabled only because the app's UI hides
+the shortcut; the backend check is what actually matters.
+
 ## What's NOT done yet
 
 This backend can verify a purchase once the app hands it one, and can react

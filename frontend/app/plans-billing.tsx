@@ -29,6 +29,7 @@ export default function PlansBilling() {
   const [plans, setPlans] = useState<Record<string, Plan> | null>(null);
   const [current, setCurrent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [switching, setSwitching] = useState<PlanKey | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,11 +47,29 @@ export default function PlansBilling() {
   // Native purchases (StoreKit2 / Play Billing) aren't wired up yet -- there is
   // no web checkout for this app, upgrades only ever happen through an app
   // store purchase from here. This is the one place that needs it plumbed in.
-  const upgrade = (planKey: PlanKey) => {
-    Alert.alert(
-      'Coming soon',
-      "In-app purchase isn't wired up in this build yet. Once it is, tapping Upgrade here will start the Apple/Google purchase flow for this plan.",
-    );
+  //
+  // Until Apple/Google products exist to test against, a development backend
+  // (APP_ENV != production) exposes a shortcut that grants the plan with no
+  // purchase at all -- see POST /api/billing/dev/subscribe. The backend
+  // reports whether that's available (current.dev_mode); it's hard-blocked
+  // server-side in production regardless of what the app sends.
+  const upgrade = async (planKey: PlanKey) => {
+    if (!current?.dev_mode) {
+      Alert.alert(
+        'Coming soon',
+        "In-app purchase isn't wired up in this build yet. Once it is, tapping Upgrade here will start the Apple/Google purchase flow for this plan.",
+      );
+      return;
+    }
+    setSwitching(planKey);
+    try {
+      const status = await api('/billing/dev/subscribe', { method: 'POST', body: { plan: planKey } });
+      setCurrent(status);
+    } catch (e: any) {
+      Alert.alert('Could not switch plan', e.message);
+    } finally {
+      setSwitching(null);
+    }
   };
 
   if (loading && !plans) {
@@ -70,6 +89,15 @@ export default function PlansBilling() {
         <Text style={styles.title}>Plans & Billing</Text>
         <View style={{ width: 26 }} />
       </View>
+
+      {current?.dev_mode ? (
+        <View style={styles.devBanner}>
+          <Ionicons name="construct-outline" size={16} color={theme.color.warning} />
+          <Text style={styles.devBannerText}>
+            Dev mode: Upgrade grants the plan instantly, no real purchase. Disabled automatically in production.
+          </Text>
+        </View>
+      ) : null}
 
       {current ? (
         <View style={styles.currentCard}>
@@ -126,9 +154,18 @@ export default function PlansBilling() {
                 </View>
               )}
 
-              {!isFree && !isCurrent ? (
-                <Pressable testID={`upgrade-${key}`} style={styles.upgradeBtn} onPress={() => upgrade(key)}>
-                  <Text style={styles.upgradeBtnText}>Upgrade</Text>
+              {!isCurrent && (!isFree || current?.dev_mode) ? (
+                <Pressable
+                  testID={`upgrade-${key}`}
+                  style={[styles.upgradeBtn, switching === key && { opacity: 0.6 }]}
+                  onPress={() => upgrade(key)}
+                  disabled={switching !== null}
+                >
+                  {switching === key ? (
+                    <ActivityIndicator color={theme.color.onBrand} />
+                  ) : (
+                    <Text style={styles.upgradeBtnText}>{current?.dev_mode ? 'Switch to this plan (dev)' : 'Upgrade'}</Text>
+                  )}
                 </Pressable>
               ) : null}
             </View>
@@ -143,6 +180,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
+  devBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FBEFD0', borderRadius: 12, padding: 10, marginHorizontal: 16, marginBottom: 12, borderWidth: 1, borderColor: '#EBD9A6' },
+  devBannerText: { flex: 1, fontSize: 11, color: theme.color.warning, fontWeight: '600' },
   currentCard: { marginHorizontal: 16, backgroundColor: theme.color.brandTertiary, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.color.border },
   currentLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
   currentPlan: { fontSize: 20, fontWeight: '700', marginTop: 2 },
