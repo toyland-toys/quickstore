@@ -5,6 +5,7 @@ Same in-process approach as test_subscriptions.py (TestClient + mongomock-motor,
 no live server or real MongoDB needed).
 """
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -150,3 +151,90 @@ class TestAdminStats:
         assert stats["total_sellers"] == 2
         assert stats["sellers_by_plan"]["business"] == 1
         assert stats["sellers_by_plan"]["free"] == 1
+        assert stats["estimated_mrr_inr"] == 490  # one Business seller at ₹490/mo
+
+
+class TestAdminExtend:
+    def test_extend_adds_days_to_existing_period(self, client):
+        body = _signup(client, "+915551110010")
+        seller_id = body["user"]["id"]
+        before = client.get(f"/api/admin/sellers/{seller_id}", headers=_admin_headers()).json()
+        days_before = before["subscription"]["days_left"]
+
+        r = client.post(f"/api/admin/sellers/{seller_id}/extend", json={"days": 5}, headers=_admin_headers())
+        assert r.status_code == 200, r.text
+        assert r.json()["days_left"] == days_before + 5
+
+    def test_extend_rejects_non_positive_days(self, client):
+        body = _signup(client, "+915551110011")
+        seller_id = body["user"]["id"]
+        r = client.post(f"/api/admin/sellers/{seller_id}/extend", json={"days": 0}, headers=_admin_headers())
+        assert r.status_code == 400
+
+    def test_extend_reactivates_an_expired_trial(self, client):
+        mobile = "+915551110012"
+        body = _signup(client, mobile)
+        seller_id = body["user"]["id"]
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(
+            server.db.users.update_one(
+                {"id": seller_id},
+                {"$set": {"subscription.period_end": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}},
+            )
+        )
+        r = client.post(f"/api/admin/sellers/{seller_id}/extend", json={"days": 7}, headers=_admin_headers())
+        assert r.status_code == 200
+        assert r.json()["active"] is True
+
+
+class TestAdminSuspend:
+    def test_suspend_blocks_seller_api_access(self, client):
+        body = _signup(client, "+915551110013")
+        token = body["token"]
+        seller_id = body["user"]["id"]
+
+        r = client.put(f"/api/admin/sellers/{seller_id}/suspend", json={"suspended": True}, headers=_admin_headers())
+        assert r.status_code == 200
+        assert r.json()["is_suspended"] is True
+
+        r = client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 403
+
+    def test_suspend_closes_storefront(self, client):
+        body = _signup(client, "+915551110014")
+        token = body["token"]
+        seller_id = body["user"]["id"]
+        client.post("/api/handles/claim", json={"handle": "suspendedshop"}, headers={"Authorization": f"Bearer {token}"})
+
+        client.put(f"/api/admin/sellers/{seller_id}/suspend", json={"suspended": True}, headers=_admin_headers())
+        assert client.get("/api/storefront/suspendedshop").status_code == 503
+
+    def test_reactivate_restores_access(self, client):
+        body = _signup(client, "+915551110015")
+        token = body["token"]
+        seller_id = body["user"]["id"]
+        client.put(f"/api/admin/sellers/{seller_id}/suspend", json={"suspended": True}, headers=_admin_headers())
+        client.put(f"/api/admin/sellers/{seller_id}/suspend", json={"suspended": False}, headers=_admin_headers())
+        r = client.get("/api/me", headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 200
+
+
+class TestAdminResetPin:
+    def test_reset_pin_clears_hash_and_lets_seller_set_a_new_one(self, client):
+        body = _signup(client, "+915551110016")
+        token = body["token"]
+        seller_id = body["user"]["id"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        client.post("/api/auth/set-pin", json={"pin": "1234"}, headers=headers)
+        assert client.get("/api/me", headers=headers).json()["has_pin"] is True
+
+        r = client.post(f"/api/admin/sellers/{seller_id}/reset-pin", headers=_admin_headers())
+        assert r.status_code == 200
+        assert client.get("/api/me", headers=headers).json()["has_pin"] is False
+
+        # Seller can set a fresh PIN without re-verifying the old one.
+        r = client.post("/api/auth/set-pin", json={"pin": "5678"}, headers=headers)
+        assert r.status_code == 200
+        r = client.post("/api/auth/verify-pin", json={"pin": "5678"}, headers=headers)
+        assert r.status_code == 200

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,6 +13,19 @@ export default function PinLock() {
   const router = useRouter();
   const [pin, setPin] = useState('');
   const [err, setErr] = useState<string | null>(null);
+
+  // An admin can clear a seller's PIN (e.g. for support), which otherwise
+  // leaves this screen stuck forever: verify-pin always 400s with "PIN not
+  // set" since there's nothing to check against. Catch that up front instead
+  // of waiting for the seller to enter a PIN that can never be right.
+  useEffect(() => {
+    (async () => {
+      try {
+        const me: any = await api('/me');
+        if (!me.has_pin) router.replace('/onboarding/pin-setup');
+      } catch {}
+    })();
+  }, [router]);
 
   const press = async (k: string) => {
     Haptics.selectionAsync().catch(() => {});

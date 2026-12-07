@@ -1,24 +1,29 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, KeyboardAvoidingView, Platform, Switch } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { api, getAdminPin, setAdminPin } from '@/src/api/client';
-import { notify } from '@/src/utils/alert';
+import { api, setAdminPin } from '@/src/api/client';
+import { adminApi } from '@/src/api/admin';
 
 export default function Admin() {
   const router = useRouter();
   const [authed, setAuthed] = useState(false);
   const [pin, setPin] = useState('');
-  const [provider, setProvider] = useState<'dev' | 'twilio'>('dev');
-  const [twilioConfigured, setTwilioConfigured] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [newPin, setNewPin] = useState('');
-  const [togglingProvider, setTogglingProvider] = useState(false);
+  const [stats, setStats] = useState<any>(null);
+
+  const loadStats = useCallback(async () => {
+    try {
+      setStats(await adminApi('/admin/stats'));
+    } catch {}
+  }, []);
+
+  useFocusEffect(useCallback(() => { if (authed) loadStats(); }, [authed, loadStats]));
 
   const login = async () => {
     setErr(null);
@@ -26,48 +31,11 @@ export default function Admin() {
       setLoading(true);
       await api('/admin/login', { method: 'POST', auth: false, body: { pin } });
       await setAdminPin(pin);
-      const s = await api<{ otp_provider: 'dev' | 'twilio'; twilio_configured: boolean }>('/admin/settings', {
-        auth: false,
-        headers: { 'x-admin-pin': pin },
-      });
-      setProvider(s.otp_provider);
-      setTwilioConfigured(s.twilio_configured);
       setAuthed(true);
+      await loadStats();
     } catch (e: any) {
       setErr(e.message);
     } finally { setLoading(false); }
-  };
-
-  const toggleProvider = async (value: boolean) => {
-    const next = value ? 'twilio' : 'dev';
-    if (next === 'twilio' && !twilioConfigured) {
-      notify(
-        'Twilio not configured',
-        "Set TWILIO_ACCOUNT_SID, either TWILIO_AUTH_TOKEN or TWILIO_API_KEY+TWILIO_API_SECRET, and either TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM_NUMBER on the backend, then try again."
-      );
-      return;
-    }
-    const p = await getAdminPin();
-    try {
-      setTogglingProvider(true);
-      await api('/admin/settings', { method: 'PUT', auth: false, headers: { 'x-admin-pin': p || '' }, body: { otp_provider: next } });
-      setProvider(next);
-    } catch (e: any) {
-      notify('Could not switch provider', e.message);
-    } finally { setTogglingProvider(false); }
-  };
-
-  const changeAdminPin = async () => {
-    if (!/^\d{6,10}$/.test(newPin)) { notify('Invalid PIN', '6-10 digits'); return; }
-    const p = await getAdminPin();
-    try {
-      await api('/admin/settings', { method: 'PUT', auth: false, headers: { 'x-admin-pin': p || '' }, body: { admin_pin: newPin } });
-      await setAdminPin(newPin);
-      setNewPin('');
-      notify('Updated', 'Admin PIN updated.');
-    } catch (e: any) {
-      notify('Could not update PIN', e.message);
-    }
   };
 
   return (
@@ -78,43 +46,60 @@ export default function Admin() {
           <Text style={styles.title}>Admin</Text>
           <View style={{ width: 26 }} />
         </View>
-        <View style={{ padding: 20 }}>
-          {!authed ? (
-            <>
-              <Text style={styles.heading}>Enter admin PIN</Text>
-              <Text style={styles.helper}>Default PIN is <Text style={{ fontWeight: '700' }}>0000</Text>. Change it after first login.</Text>
-              <FormField testID="admin-pin-input" label="Admin PIN" placeholder="0000" keyboardType="number-pad" secureTextEntry value={pin} onChangeText={setPin} error={err || undefined} />
-              <PrimaryButton testID="admin-login-btn" title="Unlock" onPress={login} loading={loading} />
-            </>
-          ) : (
-            <>
-              <View style={styles.card}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>SMS OTP (Twilio)</Text>
-                  <Text style={styles.cardSub}>
-                    {provider === 'dev' ? 'DEV MODE — uses a fixed code for all signups' : 'Live — sends a real SMS code via Twilio'}
-                  </Text>
-                  {!twilioConfigured ? <Text style={styles.cardWarn}>Twilio isn&apos;t configured on the server yet.</Text> : null}
-                </View>
-                <Switch testID="admin-twilio-toggle" value={provider === 'twilio'} onValueChange={toggleProvider} disabled={togglingProvider} />
+
+        {!authed ? (
+          <View style={{ padding: 20 }}>
+            <Text style={styles.heading}>Enter admin PIN</Text>
+            <Text style={styles.helper}>Default PIN is <Text style={{ fontWeight: '700' }}>0000</Text>. Change it from Settings after first login.</Text>
+            <FormField testID="admin-pin-input" label="Admin PIN" placeholder="0000" keyboardType="number-pad" secureTextEntry value={pin} onChangeText={setPin} error={err || undefined} />
+            <PrimaryButton testID="admin-login-btn" title="Unlock" onPress={login} loading={loading} />
+          </View>
+        ) : (
+          <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+            {!stats ? (
+              <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 20 }} />
+            ) : (
+              <View style={styles.statsGrid}>
+                <StatCard label="Total sellers" value={stats.total_sellers} />
+                <StatCard label="New (7 days)" value={stats.new_sellers_last_7_days} />
+                <StatCard label="Products" value={stats.total_products} />
+                <StatCard label="Orders" value={stats.total_orders} />
+                <StatCard label="Suspended" value={stats.suspended_sellers} />
+                <StatCard label="Est. MRR" value={`₹${stats.estimated_mrr_inr.toLocaleString('en-IN')}`} />
               </View>
-              <View style={{ height: 16 }} />
-              <Pressable testID="admin-manage-sellers-btn" onPress={() => router.push('/admin-sellers')} style={styles.card}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>Manage sellers</Text>
-                  <Text style={styles.cardSub}>View, change plans, or fully delete onboarded sellers</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-              </Pressable>
-              <View style={{ height: 16 }} />
-              <Text style={styles.heading}>Change admin PIN</Text>
-              <FormField testID="admin-new-pin-input" label="New PIN (6-10 digits)" keyboardType="number-pad" secureTextEntry value={newPin} onChangeText={setNewPin} />
-              <PrimaryButton testID="admin-change-pin-btn" title="Update admin PIN" onPress={changeAdminPin} />
-            </>
-          )}
-        </View>
+            )}
+
+            <Text style={styles.section}>Manage</Text>
+            <Pressable testID="admin-manage-sellers-btn" onPress={() => router.push('/admin-sellers')} style={styles.card}>
+              <Ionicons name="people-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Manage sellers</Text>
+                <Text style={styles.cardSub}>Search sellers, change plans, extend trials, suspend, or delete</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+            <View style={{ height: 12 }} />
+            <Pressable testID="admin-settings-btn" onPress={() => router.push('/admin-settings')} style={styles.card}>
+              <Ionicons name="settings-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Settings</Text>
+                <Text style={styles.cardSub}>SMS OTP provider and the admin PIN</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+          </ScrollView>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+function StatCard({ label, value }: { label: string; value: string | number }) {
+  return (
+    <View style={styles.statCard}>
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statValue}>{value}</Text>
+    </View>
   );
 }
 
@@ -124,8 +109,12 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '700' },
   heading: { fontSize: 16, fontWeight: '700', marginBottom: 4 },
   helper: { color: theme.color.onSurfaceMuted, fontSize: 13, marginBottom: 16 },
+  section: { fontSize: 14, fontWeight: '700', marginTop: 24, marginBottom: 12 },
+  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  statCard: { width: '47%', backgroundColor: theme.color.surfaceSecondary, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: theme.color.border },
+  statLabel: { color: theme.color.onSurfaceMuted, fontSize: 12 },
+  statValue: { fontSize: 22, fontWeight: '700', marginTop: 4 },
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: theme.color.border },
   cardTitle: { fontSize: 15, fontWeight: '700' },
   cardSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
-  cardWarn: { color: theme.color.error, fontSize: 11, marginTop: 4 },
 });

@@ -190,6 +190,8 @@ async def current_user(cred: Optional[HTTPAuthorizationCredentials] = Depends(be
     user = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not user:
         raise HTTPException(401, "User not found")
+    if user.get("is_suspended"):
+        raise HTTPException(403, "This account has been suspended. Contact support.")
     if "subscription" not in user:
         # One-time migration for accounts created before subscriptions existed.
         # Grandfathered in on the free tier with no expiry -- not a fresh trial,
@@ -698,12 +700,17 @@ async def update_order_status(oid: str, body: OrderStatus, user=Depends(current_
     return {"ok": True}
 
 # ---------- Public storefront (buyer) ----------
+def _storefront_open(user: Dict[str, Any]) -> bool:
+    """A storefront is reachable only while its seller is both entitled
+    (active plan/trial) and not suspended by an admin -- either one closes it."""
+    return not user.get("is_suspended") and entitlement.is_active(user)
+
 @api.get("/shop/{handle}", response_class=HTMLResponse)
 async def shop_html(handle: str, request: Request):
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0, "pin_hash": 0})
     if not user:
         return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
-    if not entitlement.is_active(user):
+    if not _storefront_open(user):
         return HTMLResponse(
             "<h1>This store is temporarily unavailable</h1>"
             "<p>Its seller needs to renew their plan before it can reopen.</p>",
@@ -725,7 +732,7 @@ async def storefront(handle: str):
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0, "pin_hash": 0})
     if not user:
         raise HTTPException(404, "Store not found")
-    if not entitlement.is_active(user):
+    if not _storefront_open(user):
         raise HTTPException(503, "This store is temporarily unavailable")
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
     products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
@@ -745,7 +752,7 @@ async def create_buyer_order(handle: str, body: OrderCreate):
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0})
     if not user:
         raise HTTPException(404, "Store not found")
-    if not entitlement.is_active(user):
+    if not _storefront_open(user):
         raise HTTPException(503, "This store is temporarily unavailable")
     items_out = []
     total = 0.0
@@ -930,6 +937,8 @@ def _seller_summary(user: Dict[str, Any]) -> Dict[str, Any]:
         "shop_title": (user.get("shop") or {}).get("title") or "",
         "created_at": user.get("created_at"),
         "subscription": entitlement.compute_status(user),
+        "is_suspended": bool(user.get("is_suspended")),
+        "has_pin": bool(user.get("pin_hash")),
     }
 
 @api.get("/admin/sellers")
@@ -945,13 +954,13 @@ async def admin_list_sellers(
         ]
     limit = max(1, min(limit, 200))
     total = await db.users.count_documents(query)
-    cur = db.users.find(query, {"_id": 0, "pin_hash": 0}).sort("created_at", -1).skip(max(0, offset)).limit(limit)
+    cur = db.users.find(query, {"_id": 0}).sort("created_at", -1).skip(max(0, offset)).limit(limit)
     sellers = await cur.to_list(limit)
     return {"total": total, "sellers": [_seller_summary(u) for u in sellers]}
 
 @api.get("/admin/sellers/{seller_id}")
 async def admin_get_seller(seller_id: str, s: Dict[str, Any] = Depends(require_admin)):
-    user = await db.users.find_one({"id": seller_id}, {"_id": 0, "pin_hash": 0})
+    user = await db.users.find_one({"id": seller_id}, {"_id": 0})
     if not user:
         raise HTTPException(404, "Seller not found")
     counts = {
@@ -990,6 +999,60 @@ async def admin_set_seller_subscription(
     updated = await db.users.find_one({"id": seller_id}, {"_id": 0})
     return entitlement.compute_status(updated)
 
+class AdminExtendRequest(BaseModel):
+    days: int  # added on top of the later of (current period_end, now) -- never shortens a period
+
+@api.post("/admin/sellers/{seller_id}/extend")
+async def admin_extend_seller(seller_id: str, body: AdminExtendRequest, s: Dict[str, Any] = Depends(require_admin)):
+    """Push a seller's current plan/trial out by N days without changing which
+    plan they're on -- e.g. extending a Free trial for someone still deciding,
+    or comping a paid seller extra time after a support issue. Distinct from
+    PUT .../subscription, which sets an absolute plan+duration; this only ever
+    adds time to what they already have."""
+    if body.days <= 0:
+        raise HTTPException(400, "days must be positive")
+    user = await db.users.find_one({"id": seller_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(404, "Seller not found")
+    sub = user.get("subscription") or entitlement.new_free_trial_subscription()
+    current_end = datetime.fromisoformat(sub["period_end"]) if sub.get("period_end") else datetime.now(timezone.utc)
+    base = max(current_end, datetime.now(timezone.utc))
+    new_period_end = (base + timedelta(days=body.days)).isoformat()
+    await db.users.update_one(
+        {"id": seller_id},
+        {"$set": {
+            "subscription.period_end": new_period_end,
+            "subscription.status": entitlement.ACTIVE,
+            "subscription.updated_at": now_iso(),
+        }},
+    )
+    updated = await db.users.find_one({"id": seller_id}, {"_id": 0})
+    return entitlement.compute_status(updated)
+
+class AdminSuspendRequest(BaseModel):
+    suspended: bool
+
+@api.put("/admin/sellers/{seller_id}/suspend")
+async def admin_suspend_seller(seller_id: str, body: AdminSuspendRequest, s: Dict[str, Any] = Depends(require_admin)):
+    """Blocks a seller's app access and storefront outright, independent of
+    their plan/billing -- for abuse/policy issues, where you want them locked
+    out immediately without touching their subscription at all. Reversible,
+    unlike delete."""
+    res = await db.users.update_one({"id": seller_id}, {"$set": {"is_suspended": body.suspended}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Seller not found")
+    return {"ok": True, "is_suspended": body.suspended}
+
+@api.post("/admin/sellers/{seller_id}/reset-pin")
+async def admin_reset_seller_pin(seller_id: str, s: Dict[str, Any] = Depends(require_admin)):
+    """Clears a seller's app-unlock PIN so they can set a new one. The app's
+    PIN-lock screen checks for this on load and redirects straight to PIN
+    setup -- no need for the seller to log out and OTP back in first."""
+    res = await db.users.update_one({"id": seller_id}, {"$set": {"pin_hash": None}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Seller not found")
+    return {"ok": True}
+
 class AdminDeleteSellerConfirm(BaseModel):
     confirm_mobile_number: str  # must match the seller's own number -- cheap guardrail against deleting the wrong row
 
@@ -1020,6 +1083,12 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
     for key in plans.PLANS:
         plan_counts[key] = await db.users.count_documents({"subscription.plan": key})
     week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    # Listed-price estimate, not actual collected revenue: ignores Apple/Google's
+    # cut, any admin-comped (source="admin") sellers paying nothing, and mid-cycle
+    # plan changes. Good enough for a dashboard number, not for accounting.
+    estimated_mrr_inr = sum(
+        plan_counts[key] * plans.get_plan(key)["price_inr_month"] for key in plans.PAID_PLANS
+    )
     return {
         "total_sellers": total_sellers,
         "sellers_by_plan": plan_counts,
@@ -1027,6 +1096,8 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
         "total_products": await db.products.count_documents({}),
         "total_orders": await db.orders.count_documents({}),
         "sellers_with_handle": await db.users.count_documents({"handle": {"$ne": None}}),
+        "suspended_sellers": await db.users.count_documents({"is_suspended": True}),
+        "estimated_mrr_inr": estimated_mrr_inr,
     }
 
 # ---------- Billing (Apple / Google Play subscriptions) ----------

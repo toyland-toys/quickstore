@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
-import { api, getAdminPin } from '@/src/api/client';
+import { adminApi } from '@/src/api/admin';
 import { notify, confirmAction } from '@/src/utils/alert';
 
 const PLAN_KEYS = ['free', 'standard', 'business', 'enterprise'];
@@ -21,11 +21,6 @@ function timeAgo(iso?: string) {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-async function adminApi<T = any>(path: string, opts: { method?: string; body?: any } = {}): Promise<T> {
-  const pin = await getAdminPin();
-  return api<T>(path, { ...opts, auth: false, headers: { 'x-admin-pin': pin || '' } } as any);
-}
-
 export default function AdminSellers() {
   const router = useRouter();
   const [sellers, setSellers] = useState<any[]>([]);
@@ -36,6 +31,8 @@ export default function AdminSellers() {
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [extendDays, setExtendDays] = useState('');
+  const [planDays, setPlanDays] = useState('');
 
   const load = useCallback(async (q?: string) => {
     setLoading(true);
@@ -58,6 +55,8 @@ export default function AdminSellers() {
 
   const openDetail = async (sellerId: string) => {
     setDetailLoading(true);
+    setExtendDays('');
+    setPlanDays('');
     try {
       const d = await adminApi(`/admin/sellers/${sellerId}`);
       setDetail(d);
@@ -70,9 +69,17 @@ export default function AdminSellers() {
 
   const setPlan = async (planKey: string) => {
     if (!detail) return;
+    const days = planDays.trim() ? parseInt(planDays, 10) : undefined;
+    if (planDays.trim() && (isNaN(days as number) || (days as number) <= 0)) {
+      notify('Invalid duration', 'Enter a positive number of days, or leave blank for the default.');
+      return;
+    }
     setBusy(true);
     try {
-      const sub = await adminApi(`/admin/sellers/${detail.id}/subscription`, { method: 'PUT', body: { plan: planKey } });
+      const sub = await adminApi(`/admin/sellers/${detail.id}/subscription`, {
+        method: 'PUT',
+        body: days ? { plan: planKey, days } : { plan: planKey },
+      });
       setDetail({ ...detail, subscription: sub });
       load(query);
     } catch (e: any) {
@@ -80,6 +87,73 @@ export default function AdminSellers() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const extend = async () => {
+    if (!detail) return;
+    const days = parseInt(extendDays, 10);
+    if (isNaN(days) || days <= 0) { notify('Invalid duration', 'Enter a positive number of days.'); return; }
+    setBusy(true);
+    try {
+      const sub = await adminApi(`/admin/sellers/${detail.id}/extend`, { method: 'POST', body: { days } });
+      setDetail({ ...detail, subscription: sub });
+      setExtendDays('');
+      load(query);
+    } catch (e: any) {
+      notify('Could not extend plan', e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleSuspend = () => {
+    if (!detail) return;
+    const suspending = !detail.is_suspended;
+    confirmAction(
+      suspending ? 'Suspend this seller?' : 'Reactivate this seller?',
+      suspending
+        ? 'Their app access and storefront are blocked immediately. Reversible at any time -- unlike delete, nothing is removed.'
+        : 'Their app access and storefront become reachable again immediately.',
+      {
+        text: suspending ? 'Suspend' : 'Reactivate',
+        style: suspending ? 'destructive' : 'default',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await adminApi(`/admin/sellers/${detail.id}/suspend`, { method: 'PUT', body: { suspended: suspending } });
+            setDetail({ ...detail, is_suspended: suspending });
+            load(query);
+          } catch (e: any) {
+            notify('Could not update suspension', e.message);
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    );
+  };
+
+  const resetPin = () => {
+    if (!detail) return;
+    confirmAction(
+      "Reset this seller's app PIN?",
+      'They can set a new PIN the next time they open the app. Their sign-in (phone + OTP) is unaffected.',
+      {
+        text: 'Reset PIN',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await adminApi(`/admin/sellers/${detail.id}/reset-pin`, { method: 'POST' });
+            setDetail({ ...detail, has_pin: false });
+            notify('PIN reset', "The seller will be asked to set a new PIN next time they open the app.");
+          } catch (e: any) {
+            notify('Could not reset PIN', e.message);
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    );
   };
 
   const deleteSeller = () => {
@@ -127,8 +201,8 @@ export default function AdminSellers() {
             <Text style={styles.statValue}>{stats.new_sellers_last_7_days}</Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>Products</Text>
-            <Text style={styles.statValue}>{stats.total_products}</Text>
+            <Text style={styles.statLabel}>Suspended</Text>
+            <Text style={styles.statValue}>{stats.suspended_sellers}</Text>
           </View>
         </View>
       ) : null}
@@ -161,9 +235,15 @@ export default function AdminSellers() {
                 <Text style={styles.rowSub}>{item.mobile_number} · {item.handle ? `/${item.handle}` : 'no handle'}</Text>
                 <Text style={styles.rowSub}>Signed up {timeAgo(item.created_at)}</Text>
               </View>
-              <View style={styles.planPill}>
-                <Text style={styles.planPillText}>{item.subscription.plan_name}</Text>
-              </View>
+              {item.is_suspended ? (
+                <View style={[styles.planPill, styles.suspendedPill]}>
+                  <Text style={[styles.planPillText, styles.suspendedPillText]}>Suspended</Text>
+                </View>
+              ) : (
+                <View style={styles.planPill}>
+                  <Text style={styles.planPillText}>{item.subscription.plan_name}</Text>
+                </View>
+              )}
             </Pressable>
           )}
         />
@@ -186,6 +266,7 @@ export default function AdminSellers() {
               <Text style={styles.detailSub}>{detail.mobile_number}</Text>
               <Text style={styles.detailSub}>{detail.handle ? `/${detail.handle}` : 'No handle claimed'}</Text>
               <Text style={styles.detailSub}>Joined {timeAgo(detail.created_at)}</Text>
+              {detail.is_suspended ? <Text style={[styles.detailSub, { color: theme.color.error, fontWeight: '700' }]}>Account suspended</Text> : null}
 
               <View style={styles.statsRow}>
                 <View style={styles.statCard}>
@@ -205,7 +286,17 @@ export default function AdminSellers() {
               <Text style={styles.heading}>Plan</Text>
               <Text style={styles.detailSub}>
                 Current: {detail.subscription.plan_name} ({detail.subscription.active ? 'active' : 'inactive'})
+                {detail.subscription.days_left !== null ? ` · ${detail.subscription.days_left}d left` : ''}
               </Text>
+              <Text style={styles.helper}>Grant a plan directly -- no Apple/Google purchase needed. Optional custom duration below applies to the next plan tap.</Text>
+              <TextInput
+                testID="admin-plan-days-input"
+                style={styles.daysInput}
+                placeholder="Custom duration in days (optional)"
+                keyboardType="number-pad"
+                value={planDays}
+                onChangeText={setPlanDays}
+              />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
                 {PLAN_KEYS.map((key) => (
                   <Pressable
@@ -222,7 +313,34 @@ export default function AdminSellers() {
                 ))}
               </View>
 
-              <View style={{ height: 32 }} />
+              <Text style={styles.heading}>Extend current plan</Text>
+              <Text style={styles.helper}>Adds days on top of what they already have -- for a trial running out, or comping extra time without switching tiers.</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                <TextInput
+                  testID="admin-extend-days-input"
+                  style={[styles.daysInput, { flex: 1, marginTop: 0 }]}
+                  placeholder="Days to add"
+                  keyboardType="number-pad"
+                  value={extendDays}
+                  onChangeText={setExtendDays}
+                />
+                <Pressable testID="admin-extend-btn" style={styles.extendBtn} onPress={extend} disabled={busy}>
+                  <Text style={styles.extendBtnText}>Extend</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.heading}>Account</Text>
+              <Pressable testID="admin-reset-pin-btn" style={styles.secondaryBtn} onPress={resetPin} disabled={busy}>
+                <Ionicons name="key-outline" size={18} color={theme.color.onSurface} />
+                <Text style={styles.secondaryBtnText}>Reset app PIN</Text>
+              </Pressable>
+              <View style={{ height: 10 }} />
+              <Pressable testID="admin-toggle-suspend-btn" style={styles.secondaryBtn} onPress={toggleSuspend} disabled={busy}>
+                <Ionicons name={detail.is_suspended ? 'play-circle-outline' : 'pause-circle-outline'} size={18} color={theme.color.onSurface} />
+                <Text style={styles.secondaryBtnText}>{detail.is_suspended ? 'Reactivate account' : 'Suspend account'}</Text>
+              </Pressable>
+
+              <Text style={[styles.heading, { color: theme.color.error }]}>Danger zone</Text>
               <Pressable testID="delete-seller-btn" style={styles.deleteBtn} onPress={deleteSeller} disabled={busy}>
                 {busy ? <ActivityIndicator color="#fff" /> : (
                   <>
@@ -231,6 +349,7 @@ export default function AdminSellers() {
                   </>
                 )}
               </Pressable>
+              <View style={{ height: 20 }} />
             </ScrollView>
           )}
         </SafeAreaView>
@@ -255,13 +374,21 @@ const styles = StyleSheet.create({
   rowSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
   planPill: { backgroundColor: theme.color.brandTertiary, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   planPillText: { fontSize: 11, fontWeight: '700', color: theme.color.brand },
+  suspendedPill: { backgroundColor: '#F2DCDC' },
+  suspendedPillText: { color: theme.color.error },
   detailName: { fontSize: 22, fontWeight: '700' },
   detailSub: { color: theme.color.onSurfaceMuted, fontSize: 13, marginTop: 4 },
   heading: { fontSize: 16, fontWeight: '700', marginTop: 24 },
+  helper: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 4 },
+  daysInput: { marginTop: 10, borderWidth: 1, borderColor: theme.color.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: theme.color.onSurface },
   planBtn: { borderWidth: 1, borderColor: theme.color.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
   planBtnActive: { backgroundColor: theme.color.brand, borderColor: theme.color.brand },
   planBtnText: { fontSize: 13, fontWeight: '600', color: theme.color.onSurface, textTransform: 'capitalize' },
   planBtnTextActive: { color: theme.color.onBrand },
-  deleteBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: theme.color.error, borderRadius: 14, paddingVertical: 14 },
+  extendBtn: { backgroundColor: theme.color.brand, borderRadius: 10, paddingHorizontal: 18, justifyContent: 'center' },
+  extendBtnText: { color: theme.color.onBrand, fontWeight: '700' },
+  secondaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: theme.color.border, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16, backgroundColor: theme.color.surfaceSecondary },
+  secondaryBtnText: { fontWeight: '600', color: theme.color.onSurface },
+  deleteBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: theme.color.error, borderRadius: 14, paddingVertical: 14, marginTop: 10 },
   deleteBtnText: { color: '#fff', fontWeight: '700' },
 });
