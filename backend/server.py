@@ -5,6 +5,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import asyncio
+import base64
+import json
 import re
 import secrets
 import uuid
@@ -18,6 +20,10 @@ from datetime import datetime, timezone, timedelta
 
 import config
 import storage as storage_mod
+import plans
+import entitlement
+import apple_iap
+import google_play
 
 ROOT_DIR = config.ROOT_DIR
 
@@ -189,6 +195,15 @@ async def current_user(cred: Optional[HTTPAuthorizationCredentials] = Depends(be
     user = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not user:
         raise HTTPException(401, "User not found")
+    if "subscription" not in user:
+        # One-time migration for accounts created before subscriptions existed.
+        # Grandfathered in on the free tier with no expiry -- not a fresh trial,
+        # which would otherwise be recomputed (and silently never persisted) on
+        # every single request, since compute_status() has no DB access of its own.
+        sub = entitlement.new_free_trial_subscription()
+        sub["period_end"] = None
+        await db.users.update_one({"id": user["id"]}, {"$set": {"subscription": sub}})
+        user["subscription"] = sub
     return user
 
 # ---------- Models ----------
@@ -366,6 +381,7 @@ async def verify_otp(body: OtpVerify):
                 "banner_url": None,
                 "whatsapp_number": mobile,
             },
+            "subscription": entitlement.new_free_trial_subscription(),
             "created_at": now_iso(),
         }
         await db.users.insert_one(user.copy())
@@ -382,6 +398,7 @@ async def verify_otp(body: OtpVerify):
             "handle": user.get("handle"),
             "has_pin": bool(user.get("pin_hash")),
             "shop": user.get("shop", {}),
+            "subscription": entitlement.compute_status(user),
         },
     }
 
@@ -429,6 +446,7 @@ async def me(user=Depends(current_user)):
         "handle": user.get("handle"),
         "has_pin": bool(user.get("pin_hash")),
         "shop": sign_shop(user.get("shop", {})),
+        "subscription": entitlement.compute_status(user),
     }
 
 @api.put("/me/shop")
@@ -479,6 +497,18 @@ async def list_products(user=Depends(current_user), group_id: Optional[str] = No
 
 @api.post("/products")
 async def create_product(body: ProductIn, user=Depends(current_user)):
+    status = entitlement.compute_status(user)
+    if not status["active"]:
+        raise HTTPException(402, "Your plan has expired. Upgrade from Plans & Billing to keep selling.")
+    limit = status["product_limit"]
+    if limit is not None:
+        existing = await db.products.count_documents({"seller_id": user["id"]})
+        if existing >= limit:
+            raise HTTPException(
+                402,
+                f"Your {status['plan_name']} plan allows up to {limit} products. "
+                "Upgrade from Plans & Billing to add more.",
+            )
     doc = body.dict()
     doc["image_urls"] = normalize_image_urls(doc.get("image_urls") or [])
     doc.update({
@@ -678,6 +708,12 @@ async def shop_html(handle: str, request: Request):
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0, "pin_hash": 0})
     if not user:
         return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
+    if not entitlement.is_active(user):
+        return HTMLResponse(
+            "<h1>This store is temporarily unavailable</h1>"
+            "<p>Its seller needs to renew their plan before it can reopen.</p>",
+            status_code=503,
+        )
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
     products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
     return templates.TemplateResponse("storefront.html", {
@@ -694,6 +730,8 @@ async def storefront(handle: str):
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0, "pin_hash": 0})
     if not user:
         raise HTTPException(404, "Store not found")
+    if not entitlement.is_active(user):
+        raise HTTPException(503, "This store is temporarily unavailable")
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
     products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
     return {
@@ -712,6 +750,8 @@ async def create_buyer_order(handle: str, body: OrderCreate):
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0})
     if not user:
         raise HTTPException(404, "Store not found")
+    if not entitlement.is_active(user):
+        raise HTTPException(503, "This store is temporarily unavailable")
     items_out = []
     total = 0.0
     for it in body.items:
@@ -765,10 +805,22 @@ async def record_visitor(handle: str, body: VisitorIn):
     await db.visitors.insert_one(doc.copy())
     return {"ok": True}
 
+# Business sees a shallow history; Enterprise the full one -- same endpoint,
+# same shape, just a different window, so the app doesn't need two code paths.
+VISITOR_HISTORY_LIMIT = {plans.BUSINESS: 50, plans.ENTERPRISE: 500}
+
 @api.get("/visitors")
 async def list_visitors(user=Depends(current_user)):
-    cur = db.visitors.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1)
-    return await cur.to_list(500)
+    status = entitlement.compute_status(user)
+    if "visitor_analytics" not in status["extras"]:
+        raise HTTPException(
+            402,
+            "Visitor analytics is available on the Business and Enterprise plans. "
+            "Upgrade from Plans & Billing to see who's visiting your store.",
+        )
+    limit = VISITOR_HISTORY_LIMIT.get(status["plan"], 50)
+    cur = db.visitors.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(limit)
+    return await cur.to_list(limit)
 
 # ---------- Admin ----------
 class AdminLogin(BaseModel):
@@ -840,6 +892,224 @@ async def update_admin_settings(body: AdminSettingsUpdate, s: Dict[str, Any] = D
         await db.settings.update_one({"id": "global"}, {"$set": update})
     s = await get_settings()
     return {"otp_provider": s["otp_provider"]}
+
+# ---------- Billing (Apple / Google Play subscriptions) ----------
+# Mobile-only: there is no web checkout, so every paid plan starts life as a
+# StoreKit2 purchase or a Play Billing purchase in the native app. The app
+# verifies it against this backend (so a jailbroken/sideloaded client can't
+# just claim a plan), and the store's own webhook keeps it in sync afterwards
+# (renewals, cancellations, refunds) without the app needing to be open.
+
+class AppleVerifyRequest(BaseModel):
+    signed_transaction: str  # StoreKit2 Transaction.jwsRepresentation
+
+class GoogleVerifyRequest(BaseModel):
+    purchase_token: str
+
+async def _apply_subscription(user_id: str, *, plan: str, source: str, store_ref: str, product_id: str,
+                               period_end_iso: Optional[str], status: str = entitlement.ACTIVE) -> None:
+    sub = {
+        "plan": plan,
+        "status": status,
+        "period_end": period_end_iso,
+        "source": source,
+        "product_id": product_id,
+        "store_ref": store_ref,
+        "auto_renew": status == entitlement.ACTIVE,
+        "updated_at": now_iso(),
+    }
+    await db.users.update_one({"id": user_id}, {"$set": {"subscription": sub}})
+
+@api.get("/billing/plans")
+async def billing_plans():
+    return plans.catalogue()
+
+@api.get("/billing/me")
+async def billing_me(user=Depends(current_user)):
+    status = entitlement.compute_status(user)
+    # Tells the app whether it's safe to offer the dev-subscribe shortcut
+    # below instead of a real store purchase -- see that endpoint's docstring.
+    status["dev_mode"] = not config.IS_PRODUCTION
+    return status
+
+class DevSubscribeRequest(BaseModel):
+    plan: str
+
+@api.post("/billing/dev/subscribe")
+async def dev_subscribe(body: DevSubscribeRequest, user=Depends(current_user)):
+    """Instantly grants a plan with no store purchase at all, so the Plans &
+    Billing screen and its enforcement can be tested end-to-end before Apple/
+    Google products exist to purchase for real.
+
+    Hard-blocked outside development: this bypasses payment entirely, so it
+    must never be reachable once APP_ENV=production, however this endpoint
+    might get called -- there is no "trust the client" version of this check.
+    """
+    if config.IS_PRODUCTION:
+        raise HTTPException(403, "Not available in production")
+    if body.plan not in plans.PLANS:
+        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PLANS)}")
+
+    plan = plans.get_plan(body.plan)
+    duration_days = plan["duration_days"] if body.plan == plans.FREE else 365
+    period_end_iso = (datetime.now(timezone.utc) + timedelta(days=duration_days)).isoformat()
+
+    await _apply_subscription(
+        user["id"], plan=body.plan, source="dev", store_ref=f"dev-{gen_id()}",
+        product_id=f"dev_{body.plan}", period_end_iso=period_end_iso,
+    )
+    updated = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    status = entitlement.compute_status(updated)
+    status["dev_mode"] = True
+    return status
+
+@api.post("/billing/apple/verify")
+async def apple_verify(body: AppleVerifyRequest, user=Depends(current_user)):
+    try:
+        decoded = apple_iap.decode_and_verify(body.signed_transaction)
+        info = apple_iap.extract_transaction_info(decoded)
+    except ValueError as exc:
+        raise HTTPException(400, f"Could not verify Apple transaction: {exc}")
+
+    plan_key = plans.plan_from_store_product_id(info["product_id"] or "")
+    if not plan_key:
+        raise HTTPException(400, f"Unrecognised product ID: {info['product_id']}")
+    if info.get("revocation_date_ms"):
+        raise HTTPException(400, "This transaction was refunded/revoked by Apple")
+
+    period_end_iso = None
+    if info.get("expires_at_ms"):
+        period_end_iso = datetime.fromtimestamp(info["expires_at_ms"] / 1000, tz=timezone.utc).isoformat()
+
+    await _apply_subscription(
+        user["id"],
+        plan=plan_key,
+        source="apple",
+        store_ref=info["original_transaction_id"],
+        product_id=info["product_id"],
+        period_end_iso=period_end_iso,
+    )
+    updated = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    return entitlement.compute_status(updated)
+
+@api.post("/billing/google/verify")
+async def google_verify(body: GoogleVerifyRequest, user=Depends(current_user)):
+    try:
+        raw = await asyncio.to_thread(google_play.fetch_subscription, body.purchase_token)
+        info = google_play.extract_subscription_info(raw)
+    except Exception as exc:
+        raise HTTPException(400, f"Could not verify Google Play purchase: {exc}")
+
+    plan_key = plans.plan_from_store_product_id(info["product_id"] or "")
+    if not plan_key:
+        raise HTTPException(400, f"Unrecognised product ID: {info['product_id']}")
+    if info["state"] not in ("SUBSCRIPTION_STATE_ACTIVE", "SUBSCRIPTION_STATE_IN_GRACE_PERIOD"):
+        raise HTTPException(400, f"Subscription is not active (state: {info['state']})")
+
+    await _apply_subscription(
+        user["id"],
+        plan=plan_key,
+        source="google",
+        store_ref=body.purchase_token,
+        product_id=info["product_id"],
+        period_end_iso=info.get("expiry_time"),
+    )
+    updated = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+    return entitlement.compute_status(updated)
+
+# Apple notification types that mean the subscription is (still) usable, vs
+# ones that mean it should stop being. See Apple's App Store Server
+# Notifications V2 reference for the full list; anything not named here is
+# logged and otherwise ignored rather than guessed at.
+_APPLE_ACTIVE_NOTIFICATIONS = {"SUBSCRIBED", "DID_RENEW", "DID_CHANGE_RENEWAL_STATUS"}
+_APPLE_INACTIVE_NOTIFICATIONS = {"EXPIRED", "REFUND", "REVOKE", "GRACE_PERIOD_EXPIRED"}
+
+@api.post("/billing/apple/notifications")
+async def apple_notifications(request: Request):
+    """App Store Server Notifications V2 webhook. Configure this URL (ending in
+    this path) in App Store Connect -> your app -> App Information -> App Store
+    Server Notifications. No auth header is sent by Apple; trust comes entirely
+    from the JWS signature, verified below."""
+    body = await request.json()
+    try:
+        envelope = apple_iap.decode_and_verify(body["signedPayload"])
+        transaction = apple_iap.decode_and_verify(envelope["data"]["signedTransactionInfo"])
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(400, f"Invalid notification: {exc}")
+
+    notification_type = envelope.get("notificationType", "")
+    original_transaction_id = transaction.get("originalTransactionId")
+    user = await db.users.find_one(
+        {"subscription.store_ref": original_transaction_id, "subscription.source": "apple"}, {"_id": 0, "id": 1}
+    )
+    if not user:
+        logger.warning(f"apple notification for unknown transaction {original_transaction_id}")
+        return {"ok": True}
+
+    if notification_type in _APPLE_ACTIVE_NOTIFICATIONS:
+        info = apple_iap.extract_transaction_info(transaction)
+        plan_key = plans.plan_from_store_product_id(info["product_id"] or "") or plans.FREE
+        period_end_iso = None
+        if info.get("expires_at_ms"):
+            period_end_iso = datetime.fromtimestamp(info["expires_at_ms"] / 1000, tz=timezone.utc).isoformat()
+        await _apply_subscription(
+            user["id"], plan=plan_key, source="apple", store_ref=original_transaction_id,
+            product_id=info["product_id"], period_end_iso=period_end_iso,
+        )
+    elif notification_type in _APPLE_INACTIVE_NOTIFICATIONS:
+        await db.users.update_one(
+            {"id": user["id"]}, {"$set": {"subscription.status": entitlement.EXPIRED, "subscription.updated_at": now_iso()}}
+        )
+    else:
+        logger.info(f"apple notification {notification_type} received, no status change applied")
+    return {"ok": True}
+
+_GOOGLE_ACTIVE_STATES = {"SUBSCRIPTION_STATE_ACTIVE"}
+_GOOGLE_GRACE_STATES = {"SUBSCRIPTION_STATE_IN_GRACE_PERIOD"}
+
+@api.post("/billing/google/notifications")
+async def google_notifications(request: Request):
+    """Real-Time Developer Notifications webhook, delivered as a Pub/Sub push
+    message. Configure a Pub/Sub topic in Play Console -> Monetization setup,
+    and point its push subscription at this URL."""
+    envelope = await request.json()
+    try:
+        message = envelope["message"]
+        payload = json.loads(base64.b64decode(message["data"]))
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(400, f"Invalid Pub/Sub envelope: {exc}")
+
+    sub_notification = payload.get("subscriptionNotification")
+    if not sub_notification:
+        return {"ok": True}  # e.g. a one-time testNotification
+
+    purchase_token = sub_notification["purchaseToken"]
+    try:
+        raw = await asyncio.to_thread(google_play.fetch_subscription, purchase_token)
+        info = google_play.extract_subscription_info(raw)
+    except Exception:
+        logger.exception("could not verify Google Play notification against the Play Developer API")
+        return {"ok": True}
+
+    user = await db.users.find_one(
+        {"subscription.store_ref": purchase_token, "subscription.source": "google"}, {"_id": 0, "id": 1}
+    )
+    if not user:
+        logger.warning(f"google notification for unknown purchase token {purchase_token}")
+        return {"ok": True}
+
+    plan_key = plans.plan_from_store_product_id(info["product_id"] or "") or plans.FREE
+    if info["state"] in _GOOGLE_ACTIVE_STATES:
+        status = entitlement.ACTIVE
+    elif info["state"] in _GOOGLE_GRACE_STATES:
+        status = entitlement.GRACE_PERIOD
+    else:
+        status = entitlement.EXPIRED
+    await _apply_subscription(
+        user["id"], plan=plan_key, source="google", store_ref=purchase_token,
+        product_id=info["product_id"], period_end_iso=info.get("expiry_time"), status=status,
+    )
+    return {"ok": True}
 
 # ---------- Health ----------
 @api.get("/health")

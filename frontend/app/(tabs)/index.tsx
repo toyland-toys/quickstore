@@ -26,6 +26,7 @@ export default function Home() {
   const pendingCount = orders.filter(o => o.status === 'Pending').length;
   const lowStock = products.filter(p => p.status === 'Limited stock' || p.status === 'Out of stock').length;
   const recent = orders.slice(0, 3);
+  const sub = me?.subscription;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -43,6 +44,26 @@ export default function Home() {
             <Ionicons name="settings-outline" size={22} color={theme.color.onSurface} />
           </Pressable>
         </View>
+
+        {sub && sub.plan === 'free' && sub.days_left !== null && sub.days_left <= 3 ? (
+          <Pressable
+            testID="home-trial-banner"
+            onPress={() => router.push('/plans-billing')}
+            style={[styles.trialBanner, !sub.active && styles.trialBannerExpired]}
+          >
+            <Ionicons
+              name={sub.active ? 'time-outline' : 'alert-circle'}
+              size={20}
+              color={sub.active ? theme.color.warning : theme.color.error}
+            />
+            <Text style={[styles.trialBannerText, !sub.active && styles.trialBannerTextExpired]}>
+              {sub.active
+                ? `Your free trial ends in ${sub.days_left} day${sub.days_left === 1 ? '' : 's'}. Tap to upgrade.`
+                : 'Your free trial has ended — your storefront is offline. Tap to upgrade.'}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color={theme.color.onSurfaceMuted} />
+          </Pressable>
+        ) : null}
 
         <View style={styles.statsRow}>
           <View style={[styles.statCard, { marginRight: 8 }]}>
@@ -82,6 +103,11 @@ export default function Home() {
             <Text style={styles.actionText}>Visitors</Text>
             <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
           </Pressable>
+          <Pressable testID="home-plans-billing-btn" onPress={() => router.push('/plans-billing')} style={styles.action}>
+            <Ionicons name="card-outline" size={22} color={theme.color.brand} />
+            <Text style={styles.actionText}>Plans & Billing</Text>
+            <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
+          </Pressable>
         </View>
 
         <Text style={styles.section}>Recent orders</Text>
@@ -107,6 +133,10 @@ const styles = StyleSheet.create({
   shopName: { fontSize: 22, fontWeight: '700', color: theme.color.onSurface, marginTop: 2 },
   handleLine: { color: theme.color.brand, fontSize: 12, marginTop: 2 },
   iconBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surfaceSecondary, borderWidth: 1, borderColor: theme.color.border },
+  trialBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FBEFD0', borderRadius: 14, padding: 14, marginTop: 16, borderWidth: 1, borderColor: '#EBD9A6' },
+  trialBannerExpired: { backgroundColor: '#F2DCDC', borderColor: '#E3BDBD' },
+  trialBannerText: { flex: 1, fontSize: 13, fontWeight: '600', color: theme.color.warning },
+  trialBannerTextExpired: { color: theme.color.error },
   statsRow: { flexDirection: 'row', marginTop: 20 },
   statCard: { flex: 1, backgroundColor: theme.color.surfaceSecondary, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.color.border },
   statLabel: { color: theme.color.onSurfaceMuted, fontSize: 12 },
