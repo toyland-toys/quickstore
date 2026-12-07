@@ -34,17 +34,22 @@ export default function StorefrontPreview() {
 
   const shop = data.seller.shop || {};
   const brand = shop.bg_color || theme.color.brand;
+  const isDark = shop.theme === 'dark';
+  const dark = { bg: '#141414', surface: '#1E1E1E', ink: '#F2F2F0', mute: '#A0A09D' };
   const products = groupFilter ? data.products.filter((p: any) => p.group_id === groupFilter) : data.products;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safe, isDark && { backgroundColor: dark.bg }]} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
-        <Pressable testID="preview-back" onPress={() => router.back()}><Ionicons name="chevron-back" size={26} color={theme.color.onSurface} /></Pressable>
+        <Pressable testID="preview-back" onPress={() => router.back()}><Ionicons name="chevron-back" size={26} color={isDark ? dark.ink : theme.color.onSurface} /></Pressable>
         <View style={styles.urlBar}><Ionicons name="lock-closed" size={11} color={theme.color.onSurfaceMuted} /><Text style={styles.urlText}>{publicShopOriginDisplay()}/{data.seller.handle}</Text></View>
-        <Pressable testID="preview-refresh" onPress={load}><Ionicons name="refresh" size={22} color={theme.color.onSurface} /></Pressable>
+        <Pressable testID="preview-refresh" onPress={load}><Ionicons name="refresh" size={22} color={isDark ? dark.ink : theme.color.onSurface} /></Pressable>
       </View>
-      <ScrollView style={styles.frame} contentContainerStyle={{ paddingBottom: 40 }}>
-        <View style={[styles.banner, { backgroundColor: brand }]}>
+      <ScrollView style={[styles.frame, isDark && { backgroundColor: dark.bg }]} contentContainerStyle={{ paddingBottom: 40 }}>
+        <View style={[styles.banner, !shop.header_image_url && { backgroundColor: brand }]}>
+          {shop.header_image_url ? (
+            <Image source={{ uri: shop.header_image_url }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          ) : null}
           <LinearGradient colors={['transparent', 'rgba(0,0,0,0.45)']} style={StyleSheet.absoluteFill} />
           <View style={{ padding: 20, marginTop: 40 }}>
             <Text style={styles.shopTitle}>{shop.title || data.seller.handle}</Text>
@@ -58,12 +63,12 @@ export default function StorefrontPreview() {
 
         {data.groups.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, padding: 16 }}>
-            <Pressable onPress={() => setGroupFilter(null)} style={[styles.chip, !groupFilter && { backgroundColor: brand }]}>
-              <Text style={[styles.chipText, !groupFilter && { color: '#fff' }]}>All</Text>
+            <Pressable onPress={() => setGroupFilter(null)} style={[styles.chip, isDark && { backgroundColor: dark.surface, borderColor: '#2E2E2C' }, !groupFilter && { backgroundColor: brand }]}>
+              <Text style={[styles.chipText, isDark && { color: dark.ink }, !groupFilter && { color: '#fff' }]}>All</Text>
             </Pressable>
             {data.groups.map((g: any) => (
-              <Pressable key={g.id} onPress={() => setGroupFilter(g.id)} style={[styles.chip, groupFilter === g.id && { backgroundColor: brand }]}>
-                <Text style={[styles.chipText, groupFilter === g.id && { color: '#fff' }]}>{g.name}</Text>
+              <Pressable key={g.id} onPress={() => setGroupFilter(g.id)} style={[styles.chip, isDark && { backgroundColor: dark.surface, borderColor: '#2E2E2C' }, groupFilter === g.id && { backgroundColor: brand }]}>
+                <Text style={[styles.chipText, isDark && { color: dark.ink }, groupFilter === g.id && { color: '#fff' }]}>{g.name}</Text>
               </Pressable>
             ))}
           </ScrollView>
@@ -73,14 +78,14 @@ export default function StorefrontPreview() {
           {products.map((p: any) => {
             const col = STATUS_COLORS[p.status] || { bg: '#EEE', fg: '#444' };
             return (
-              <View key={p.id} style={styles.card}>
+              <View key={p.id} style={[styles.card, isDark && { backgroundColor: dark.surface }]}>
                 {p.image_urls?.[0] ? (
                   <Image source={{ uri: p.image_urls[0] }} style={styles.cardImg} contentFit="cover" />
                 ) : <View style={[styles.cardImg, { backgroundColor: theme.color.surfaceTertiary }]} />}
                 <View style={{ padding: 10 }}>
-                  <Text numberOfLines={1} style={{ fontWeight: '700' }}>{p.title}</Text>
+                  <Text numberOfLines={1} style={{ fontWeight: '700', color: isDark ? dark.ink : theme.color.onSurface }}>{p.title}</Text>
                   <Text style={{ color: brand, fontWeight: '700', marginTop: 2 }}>₹{p.price.toFixed(0)}</Text>
-                  <Text style={{ color: theme.color.onSurfaceMuted, fontSize: 11 }}>MOQ {p.min_quantity}</Text>
+                  <Text style={{ color: isDark ? dark.mute : theme.color.onSurfaceMuted, fontSize: 11 }}>MOQ {p.min_quantity}</Text>
                   <View style={[styles.statusBadge, { backgroundColor: col.bg }]}>
                     <Text style={{ color: col.fg, fontSize: 10, fontWeight: '700' }}>{p.status}</Text>
                   </View>

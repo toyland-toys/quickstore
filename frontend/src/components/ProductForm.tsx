@@ -4,13 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
-import * as ImageManipulator from 'expo-image-manipulator';
 import { theme, STATUS_OPTIONS, STATUS_COLORS } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { api, uploadImage } from '@/src/api/client';
+import { api } from '@/src/api/client';
 import { notify, confirmAction } from '@/src/utils/alert';
+import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 
 type Props = { mode: 'new' | 'edit' };
 
@@ -29,54 +28,77 @@ export function ProductForm({ mode }: Props) {
   const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(mode === 'edit');
 
+  const [productType, setProductType] = useState<'default' | 'jewellery'>('default');
+  const [metalType, setMetalType] = useState<'gold' | 'silver'>('gold');
+  const [grossWeight, setGrossWeight] = useState('');
+  const [netWeight, setNetWeight] = useState('');
+  const [makingCharges, setMakingCharges] = useState('');
+  const [stoneCharges, setStoneCharges] = useState('');
+  const [metalRates, setMetalRates] = useState<{ gold_per_gram: number; silver_per_gram: number } | null>(null);
+
   useEffect(() => {
     (async () => {
-      const g: any = await api('/groups');
+      const [g, me]: any = await Promise.all([api('/groups'), api('/me')]);
       setGroups(g);
+      setMetalRates(me.metal_rates);
       if (mode === 'edit' && id) {
         try {
           const p: any = await api(`/products/${id}`);
           setTitle(p.title); setDesc(p.description || ''); setPrice(String(p.price));
           setMoq(String(p.min_quantity)); setStatus(p.status);
           setImages(p.image_urls || []); setGroupId(p.group_id || null);
+          setProductType(p.product_type || 'default');
+          setMetalType(p.metal_type || 'gold');
+          setGrossWeight(p.gross_weight != null ? String(p.gross_weight) : '');
+          setNetWeight(p.net_weight != null ? String(p.net_weight) : '');
+          setMakingCharges(p.making_charges != null ? String(p.making_charges) : '');
+          setStoneCharges(p.stone_charges != null ? String(p.stone_charges) : '');
         } finally { setLoading(false); }
       }
     })();
   }, [id, mode]);
 
+  const isJewellery = productType === 'jewellery';
+  const currentRate = metalRates ? (metalType === 'gold' ? metalRates.gold_per_gram : metalRates.silver_per_gram) : 0;
+  const computedPrice = isJewellery
+    ? (parseFloat(netWeight) || 0) * currentRate + (parseFloat(makingCharges) || 0) + (parseFloat(stoneCharges) || 0)
+    : null;
+
   const pickImage = async () => {
     if (images.length >= 5) { notify('Limit', 'Up to 5 images allowed'); return; }
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) { notify('Permission required', 'Allow photo access to add images'); return; }
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.9 });
-    if (res.canceled || !res.assets?.[0]) return;
-    const asset = res.assets[0];
     try {
       setUploading(true);
-      // Convert any format (HEIC/PNG/WebP) to JPEG for universal display compatibility.
-      const manipulated = await ImageManipulator.manipulateAsync(
-        asset.uri,
-        [{ resize: { width: 1280 } }],
-        { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG },
-      );
-      const name = `image-${Date.now()}.jpg`;
-      const ct = 'image/jpeg';
-      const presign: any = await api('/uploads/presign', { method: 'POST', body: { filename: name, content_type: ct } });
-      await uploadImage(presign.upload_url, manipulated.uri, ct);
-      setImages(curr => [...curr, presign.public_url]);
+      const url = await pickAndUploadImage();
+      if (url) setImages(curr => [...curr, url]);
     } catch (e: any) {
       notify('Upload failed', e.message);
     } finally { setUploading(false); }
   };
 
   const save = async () => {
-    const p = parseFloat(price);
     const m = parseInt(moq, 10);
-    if (!title.trim() || isNaN(p) || p < 0 || isNaN(m) || m < 1) {
-      notify('Missing info', 'Please fill title, valid price and MOQ');
+    if (!title.trim() || isNaN(m) || m < 1) {
+      notify('Missing info', 'Please fill title and a valid MOQ');
       return;
     }
-    const body = { title: title.trim(), description: desc, price: p, min_quantity: m, status, group_id: groupId, image_urls: images };
+    let body: any = { title: title.trim(), description: desc, min_quantity: m, status, group_id: groupId, image_urls: images, product_type: productType };
+    if (isJewellery) {
+      const net = parseFloat(netWeight);
+      if (isNaN(net) || net <= 0) { notify('Missing info', 'Enter a valid net weight for this jewellery item'); return; }
+      body = {
+        ...body,
+        price: computedPrice, // ignored server-side for jewellery, but keep the request shape consistent
+        metal_type: metalType,
+        gross_weight: parseFloat(grossWeight) || null,
+        net_weight: net,
+        making_charges: parseFloat(makingCharges) || 0,
+        stone_charges: parseFloat(stoneCharges) || 0,
+      };
+    } else {
+      const p = parseFloat(price);
+      if (isNaN(p) || p < 0) { notify('Missing info', 'Please enter a valid price'); return; }
+      body.price = p;
+    }
     try {
       setSaving(true);
       if (mode === 'edit' && id) await api(`/products/${id}`, { method: 'PUT', body });
@@ -125,10 +147,49 @@ export function ProductForm({ mode }: Props) {
           <View style={{ height: 18 }} />
           <FormField testID="form-title" label="Title" value={title} onChangeText={setTitle} placeholder="Wooden tractor" />
           <FormField testID="form-desc" label="Description" value={desc} onChangeText={setDesc} placeholder="Hand-crafted, eco-paint" multiline numberOfLines={3} style={{ height: 90, paddingTop: 12 }} />
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><FormField testID="form-price" label="Price (₹)" value={price} onChangeText={setPrice} keyboardType="numeric" placeholder="250" /></View>
-            <View style={{ flex: 1 }}><FormField testID="form-moq" label="Min Quantity" value={moq} onChangeText={setMoq} keyboardType="numeric" placeholder="1" /></View>
+
+          <Text style={styles.label}>Product type</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 18 }}>
+            {(['default', 'jewellery'] as const).map(t => (
+              <Pressable key={t} testID={`product-type-${t}`} onPress={() => setProductType(t)} style={[styles.statusChip, { backgroundColor: productType === t ? theme.color.brand : theme.color.surfaceSecondary, borderColor: productType === t ? theme.color.brand : theme.color.border }]}>
+                <Text style={{ color: productType === t ? theme.color.onBrand : theme.color.onSurface, fontSize: 12, fontWeight: '600', textTransform: 'capitalize' }}>{t}</Text>
+              </Pressable>
+            ))}
           </View>
+
+          {isJewellery ? (
+            <>
+              <Text style={styles.label}>Metal</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+                {(['gold', 'silver'] as const).map(m => (
+                  <Pressable key={m} testID={`metal-type-${m}`} onPress={() => setMetalType(m)} style={[styles.statusChip, { backgroundColor: metalType === m ? theme.color.brand : theme.color.surfaceSecondary, borderColor: metalType === m ? theme.color.brand : theme.color.border }]}>
+                    <Text style={{ color: metalType === m ? theme.color.onBrand : theme.color.onSurface, fontSize: 12, fontWeight: '600', textTransform: 'capitalize' }}>{m}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ flex: 1 }}><FormField testID="form-gross-weight" label="Gross weight (g)" value={grossWeight} onChangeText={setGrossWeight} keyboardType="numeric" placeholder="5.5" /></View>
+                <View style={{ flex: 1 }}><FormField testID="form-net-weight" label="Net weight (g)" value={netWeight} onChangeText={setNetWeight} keyboardType="numeric" placeholder="5.0" /></View>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ flex: 1 }}><FormField testID="form-making-charges" label="Making charges (₹)" value={makingCharges} onChangeText={setMakingCharges} keyboardType="numeric" placeholder="500" /></View>
+                <View style={{ flex: 1 }}><FormField testID="form-stone-charges" label="Stone charges (₹)" value={stoneCharges} onChangeText={setStoneCharges} keyboardType="numeric" placeholder="0" /></View>
+              </View>
+              <View style={styles.computedPriceBox}>
+                <Text style={styles.label}>Price (today&apos;s rate: ₹{currentRate}/g)</Text>
+                <Text style={styles.computedPriceValue}>₹{computedPrice?.toFixed(0)}</Text>
+                <Text style={styles.helper}>Recalculated automatically from Metal Rates every time this product is shown -- never edit it directly.</Text>
+              </View>
+              <View style={{ flexDirection: 'row' }}>
+                <View style={{ flex: 1 }}><FormField testID="form-moq" label="Min Quantity" value={moq} onChangeText={setMoq} keyboardType="numeric" placeholder="1" /></View>
+              </View>
+            </>
+          ) : (
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ flex: 1 }}><FormField testID="form-price" label="Price (₹)" value={price} onChangeText={setPrice} keyboardType="numeric" placeholder="250" /></View>
+              <View style={{ flex: 1 }}><FormField testID="form-moq" label="Min Quantity" value={moq} onChangeText={setMoq} keyboardType="numeric" placeholder="1" /></View>
+            </View>
+          )}
 
           <Text style={styles.label}>Stock status</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>
@@ -173,4 +234,7 @@ const styles = StyleSheet.create({
   imgTile: { width: 96, height: 96, borderRadius: 12, position: 'relative' },
   imgRemove: { position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
   statusChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1 },
+  computedPriceBox: { backgroundColor: theme.color.brandTertiary, borderRadius: 14, padding: 14, marginBottom: 18 },
+  computedPriceValue: { fontSize: 24, fontWeight: '700', color: theme.color.brand, marginTop: 4 },
+  helper: { color: theme.color.onSurfaceMuted, fontSize: 11, marginTop: 6 },
 });

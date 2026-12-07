@@ -1,35 +1,34 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Switch, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { theme, BRAND_COLORS } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { api, clearToken } from '@/src/api/client';
+import { api } from '@/src/api/client';
 import { publicShopOrigin, publicShopOriginDisplay } from '@/src/config';
 import { notify } from '@/src/utils/alert';
+import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 
 export default function StoreSettings() {
   const router = useRouter();
   const [me, setMe] = useState<any>(null);
-  // Branding
-  const [title, setTitle] = useState('');
+  // Branding / theme
   const [tagline, setTagline] = useState('');
   const [color, setColor] = useState(BRAND_COLORS[0]);
-  // Contact (Feature 2)
-  const [whats, setWhats] = useState('');
-  const [mobile1, setMobile1] = useState('');
-  const [mobile2, setMobile2] = useState('');
-  const [landline, setLandline] = useState('');
-  const [address, setAddress] = useState('');
-  const [mapsUrl, setMapsUrl] = useState('');
-  // Gate (Feature 4)
+  const [storeTheme, setStoreTheme] = useState<'light' | 'dark'>('light');
+  const [headerImageUrl, setHeaderImageUrl] = useState<string | null>(null);
+  const [uploadingHeader, setUploadingHeader] = useState(false);
+  // Buyer gate
   const [gateEnabled, setGateEnabled] = useState(false);
   const [gateRequired, setGateRequired] = useState(false);
   const [gateTitle, setGateTitle] = useState('');
   const [gateSubtitle, setGateSubtitle] = useState('');
+  // Inventory
+  const [hideOutOfStock, setHideOutOfStock] = useState(false);
 
   const [saving, setSaving] = useState(false);
 
@@ -37,38 +36,41 @@ export default function StoreSettings() {
     const m: any = await api('/me');
     setMe(m);
     const s = m.shop || {};
-    setTitle(s.title || '');
     setTagline(s.tagline || '');
     setColor(s.bg_color || BRAND_COLORS[0]);
-    setWhats(s.whatsapp_number || m.mobile_number || '');
-    setMobile1(s.mobile_primary || m.mobile_number || '');
-    setMobile2(s.mobile_secondary || '');
-    setLandline(s.landline || '');
-    setAddress(s.address || '');
-    setMapsUrl(s.maps_url || '');
+    setStoreTheme(s.theme === 'dark' ? 'dark' : 'light');
+    setHeaderImageUrl(s.header_image_url || null);
     setGateEnabled(!!s.gate_enabled);
     setGateRequired(!!s.gate_required);
     setGateTitle(s.gate_title || '');
     setGateSubtitle(s.gate_subtitle || '');
+    setHideOutOfStock(!!s.hide_out_of_stock);
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const pickHeaderImage = async () => {
+    try {
+      setUploadingHeader(true);
+      const url = await pickAndUploadImage();
+      if (url) setHeaderImageUrl(url);
+    } catch (e: any) {
+      notify('Upload failed', e.message);
+    } finally { setUploadingHeader(false); }
+  };
 
   const save = async () => {
     try {
       setSaving(true);
       await api('/me/shop', { method: 'PUT', body: {
-        title, tagline, bg_color: color,
-        whatsapp_number: whats,
-        mobile_primary: mobile1,
-        mobile_secondary: mobile2,
-        landline,
-        address,
-        maps_url: mapsUrl,
+        tagline, bg_color: color,
+        theme: storeTheme,
+        header_image_url: headerImageUrl,
         gate_enabled: gateEnabled,
         gate_required: gateEnabled && gateRequired,
         gate_title: gateTitle,
         gate_subtitle: gateSubtitle,
+        hide_out_of_stock: hideOutOfStock,
       }});
       await load();
       notify('Saved', 'Storefront updated successfully.');
@@ -105,24 +107,49 @@ export default function StoreSettings() {
             <Text style={{ color: theme.color.brand, fontWeight: '700' }}>View visitors / leads</Text>
           </Pressable>
 
+          <Pressable testID="store-metal-rates-btn" onPress={() => router.push('/metal-rates')} style={[styles.previewBtn, { marginTop: 8 }]}>
+            <Ionicons name="diamond-outline" size={18} color={theme.color.brand} />
+            <Text style={{ color: theme.color.brand, fontWeight: '700' }}>Metal rates (Gold / Silver)</Text>
+          </Pressable>
+
           <Text style={styles.section}>Shop appearance</Text>
-          <FormField testID="store-title-input" label="Store title" placeholder="Zee Toys - Best Wooden Toys in Town" value={title} onChangeText={setTitle} />
           <FormField testID="store-tagline-input" label="Tagline" placeholder="Wholesale toy distributor" value={tagline} onChangeText={setTagline} />
+
+          <Text style={styles.label}>Theme</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 18 }}>
+            {(['light', 'dark'] as const).map(t => (
+              <Pressable key={t} testID={`theme-${t}`} onPress={() => setStoreTheme(t)} style={[styles.themeChip, storeTheme === t && styles.themeChipActive]}>
+                <Ionicons name={t === 'light' ? 'sunny-outline' : 'moon-outline'} size={16} color={storeTheme === t ? theme.color.onBrand : theme.color.onSurface} />
+                <Text style={{ color: storeTheme === t ? theme.color.onBrand : theme.color.onSurface, fontSize: 13, fontWeight: '600', textTransform: 'capitalize' }}>{t}</Text>
+              </Pressable>
+            ))}
+          </View>
+
           <Text style={styles.label}>Brand color</Text>
+          <Text style={styles.helper}>Used for buttons and prices. Ignored for the header background once a header image is set below.</Text>
           <View style={styles.colors}>
             {BRAND_COLORS.map(c => (
               <Pressable key={c} testID={`color-${c}`} onPress={() => setColor(c)} style={[styles.colorDot, { backgroundColor: c }, color === c && styles.colorActive]} />
             ))}
           </View>
 
-          <Text style={styles.section}>Contact & address</Text>
-          <Text style={styles.helper}>Shown in the footer of your public storefront.</Text>
-          <FormField testID="store-address-input" label="Shop address" placeholder="123 Market Rd, Floor 2, Indore, MP 452001" value={address} onChangeText={setAddress} multiline numberOfLines={3} style={{ height: 92, paddingTop: 12 }} />
-          <FormField testID="store-mobile1-input" label="Primary mobile" placeholder="+91…" keyboardType="phone-pad" value={mobile1} onChangeText={setMobile1} />
-          <FormField testID="store-mobile2-input" label="Secondary mobile (optional)" placeholder="+91…" keyboardType="phone-pad" value={mobile2} onChangeText={setMobile2} />
-          <FormField testID="store-landline-input" label="Landline (optional)" placeholder="0731 123 4567" keyboardType="phone-pad" value={landline} onChangeText={setLandline} />
-          <FormField testID="store-whatsapp-input" label="WhatsApp number" placeholder="+91…" keyboardType="phone-pad" value={whats} onChangeText={setWhats} />
-          <FormField testID="store-maps-input" label="Google Maps link (optional)" placeholder="https://maps.app.goo.gl/…" autoCapitalize="none" autoCorrect={false} value={mapsUrl} onChangeText={setMapsUrl} />
+          <Text style={styles.label}>Header background image (optional)</Text>
+          <Text style={styles.helper}>Replaces the brand-color header background with this image. Clear it to go back to the color.</Text>
+          <Pressable testID="pick-header-image-btn" onPress={pickHeaderImage} style={styles.headerImagePicker}>
+            {uploadingHeader ? <ActivityIndicator color={theme.color.brand} /> : headerImageUrl ? (
+              <Image source={{ uri: headerImageUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+            ) : (
+              <>
+                <Ionicons name="image-outline" size={24} color={theme.color.brand} />
+                <Text style={{ color: theme.color.brand, fontSize: 12, fontWeight: '600', marginTop: 4 }}>Add header image</Text>
+              </>
+            )}
+          </Pressable>
+          {headerImageUrl ? (
+            <Pressable testID="clear-header-image-btn" onPress={() => setHeaderImageUrl(null)} style={{ marginBottom: 18 }}>
+              <Text style={{ color: theme.color.error, fontSize: 12, fontWeight: '600' }}>Remove header image</Text>
+            </Pressable>
+          ) : <View style={{ marginBottom: 18 }} />}
 
           <Text style={styles.section}>Buyer details popup</Text>
           <Text style={styles.helper}>Ask visitors for their name & mobile before they browse.</Text>
@@ -147,14 +174,17 @@ export default function StoreSettings() {
             </>
           ) : null}
 
+          <Text style={styles.section}>Inventory</Text>
+          <View style={styles.toggleCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.toggleTitle}>Hide out-of-stock products</Text>
+              <Text style={styles.toggleSub}>Buyers won&apos;t see them on your storefront at all, instead of seeing them marked unavailable.</Text>
+            </View>
+            <Switch testID="hide-out-of-stock-toggle" value={hideOutOfStock} onValueChange={setHideOutOfStock} />
+          </View>
+
           <View style={{ height: 12 }} />
           <PrimaryButton testID="store-save-btn" title="Save changes" onPress={save} loading={saving} />
-
-          <View style={{ height: 28 }} />
-          <Pressable testID="store-logout-btn" onPress={async () => { await clearToken(); router.replace('/onboarding/phone'); }} style={styles.logoutRow}>
-            <Ionicons name="log-out-outline" size={20} color={theme.color.error} />
-            <Text style={{ color: theme.color.error, fontWeight: '600' }}>Sign out</Text>
-          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -172,8 +202,10 @@ const styles = StyleSheet.create({
   colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 16 },
   colorDot: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: 'transparent' },
   colorActive: { borderColor: theme.color.onSurface },
+  themeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: theme.color.border, backgroundColor: theme.color.surfaceSecondary },
+  themeChipActive: { backgroundColor: theme.color.brand, borderColor: theme.color.brand },
+  headerImagePicker: { height: 120, borderRadius: 16, backgroundColor: theme.color.brandTertiary, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', marginBottom: 6 },
   toggleCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: theme.color.border, marginBottom: 10 },
   toggleTitle: { fontSize: 14, fontWeight: '700' },
   toggleSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
-  logoutRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 },
 });

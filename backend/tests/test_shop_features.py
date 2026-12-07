@@ -1,0 +1,185 @@
+"""Tests for the shop-settings and jewellery-pricing features: metal rates,
+jewellery price computation, out-of-stock visibility, self-delete, and team
+account access. Same in-process TestClient + mongomock-motor approach as the
+other test files here -- no live server or real MongoDB needed.
+"""
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+from mongomock_motor import AsyncMongoMockClient
+
+import server
+
+
+@pytest.fixture
+def client():
+    server.client = AsyncMongoMockClient()
+    server.db = server.client[f"quicksell_shop_test_{id(object())}"]
+    return TestClient(server.app)
+
+
+def _signup(client, mobile):
+    r = client.post("/api/auth/verify-otp", json={"mobile_number": mobile, "code": "123456"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _auth(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+class TestMetalRates:
+    def test_default_rates_are_zero(self, client):
+        body = _signup(client, "+917001000001")
+        r = client.get("/api/me", headers=_auth(body["token"]))
+        assert r.json()["metal_rates"] == {"gold_per_gram": 0, "silver_per_gram": 0}
+
+    def test_set_rates(self, client):
+        body = _signup(client, "+917001000002")
+        headers = _auth(body["token"])
+        r = client.put("/api/me/metal-rates", json={"gold_per_gram": 6500, "silver_per_gram": 85}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["gold_per_gram"] == 6500
+        assert r.json()["silver_per_gram"] == 85
+
+    def test_rejects_negative_rate(self, client):
+        body = _signup(client, "+917001000003")
+        headers = _auth(body["token"])
+        r = client.put("/api/me/metal-rates", json={"gold_per_gram": -1}, headers=headers)
+        assert r.status_code == 400
+
+    def test_partial_update_keeps_other_rate(self, client):
+        body = _signup(client, "+917001000004")
+        headers = _auth(body["token"])
+        client.put("/api/me/metal-rates", json={"gold_per_gram": 6500, "silver_per_gram": 85}, headers=headers)
+        r = client.put("/api/me/metal-rates", json={"gold_per_gram": 7000}, headers=headers)
+        assert r.json()["gold_per_gram"] == 7000
+        assert r.json()["silver_per_gram"] == 85
+
+
+class TestJewelleryPricing:
+    def test_jewellery_product_price_computed_from_rate(self, client):
+        body = _signup(client, "+917001000005")
+        headers = _auth(body["token"])
+        client.put("/api/me/metal-rates", json={"gold_per_gram": 6000}, headers=headers)
+        r = client.post("/api/products", json={
+            "title": "Gold ring", "product_type": "jewellery", "metal_type": "gold",
+            "net_weight": 5, "gross_weight": 5.5, "making_charges": 500, "stone_charges": 200,
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        # 5g * 6000/g + 500 + 200 = 30700
+        assert r.json()["price"] == 30700
+
+    def test_price_updates_live_when_rate_changes(self, client):
+        body = _signup(client, "+917001000006")
+        headers = _auth(body["token"])
+        client.put("/api/me/metal-rates", json={"silver_per_gram": 80}, headers=headers)
+        created = client.post("/api/products", json={
+            "title": "Silver chain", "product_type": "jewellery", "metal_type": "silver",
+            "net_weight": 10, "making_charges": 100, "stone_charges": 0,
+        }, headers=headers).json()
+        assert created["price"] == 900  # 10*80 + 100
+
+        client.put("/api/me/metal-rates", json={"silver_per_gram": 100}, headers=headers)
+        r = client.get(f"/api/products/{created['id']}", headers=headers)
+        assert r.json()["price"] == 1100  # 10*100 + 100, same product, no edit needed
+
+    def test_default_product_price_is_as_entered(self, client):
+        body = _signup(client, "+917001000007")
+        headers = _auth(body["token"])
+        r = client.post("/api/products", json={"title": "Plain shirt", "price": 499}, headers=headers)
+        assert r.json()["price"] == 499
+        assert r.json()["product_type"] == "default"
+
+    def test_jewellery_price_reflected_on_public_storefront(self, client):
+        body = _signup(client, "+917001000008")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "jewelshop"}, headers=headers)
+        client.put("/api/me/metal-rates", json={"gold_per_gram": 6000}, headers=headers)
+        client.post("/api/products", json={
+            "title": "Gold ring", "product_type": "jewellery", "metal_type": "gold",
+            "net_weight": 2, "making_charges": 0, "stone_charges": 0,
+        }, headers=headers)
+        r = client.get("/api/storefront/jewelshop")
+        assert r.json()["products"][0]["price"] == 12000
+
+
+class TestOutOfStockVisibility:
+    def test_hidden_when_toggle_on(self, client):
+        body = _signup(client, "+917001000009")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "stockshop"}, headers=headers)
+        client.post("/api/products", json={"title": "In stock", "price": 10, "status": "Available"}, headers=headers)
+        client.post("/api/products", json={"title": "Out", "price": 10, "status": "Out of stock"}, headers=headers)
+
+        r = client.get("/api/storefront/stockshop")
+        assert len(r.json()["products"]) == 2  # default: visible
+
+        client.put("/api/me/shop", json={"hide_out_of_stock": True}, headers=headers)
+        r = client.get("/api/storefront/stockshop")
+        titles = [p["title"] for p in r.json()["products"]]
+        assert titles == ["In stock"]
+
+
+class TestSelfDelete:
+    def test_requires_matching_mobile(self, client):
+        body = _signup(client, "+917001000010")
+        headers = _auth(body["token"])
+        r = client.request("DELETE", "/api/me", json={"confirm_mobile_number": "+910000000000"}, headers=headers)
+        assert r.status_code == 400
+
+    def test_deletes_account_and_frees_mobile(self, client):
+        mobile = "+917001000011"
+        body = _signup(client, mobile)
+        headers = _auth(body["token"])
+        r = client.request("DELETE", "/api/me", json={"confirm_mobile_number": mobile}, headers=headers)
+        assert r.status_code == 200, r.text
+
+        fresh = client.post("/api/auth/verify-otp", json={"mobile_number": mobile, "code": "123456"})
+        assert fresh.json()["is_new"] is True
+
+
+class TestTeamAccess:
+    def test_invite_and_redeem_logs_into_same_account(self, client):
+        body = _signup(client, "+917001000012")
+        seller_id = body["user"]["id"]
+        headers = _auth(body["token"])
+
+        invite = client.post("/api/team/invite", headers=headers).json()
+        assert invite["expires_in_seconds"] == 300
+
+        r = client.post("/api/team/redeem", json={"token": invite["token"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["user"]["id"] == seller_id
+        # The redeemed token is a real, independent login for the same account.
+        new_token = r.json()["token"]
+        me = client.get("/api/me", headers=_auth(new_token))
+        assert me.json()["id"] == seller_id
+
+    def test_invite_is_single_use(self, client):
+        body = _signup(client, "+917001000013")
+        headers = _auth(body["token"])
+        invite = client.post("/api/team/invite", headers=headers).json()
+        client.post("/api/team/redeem", json={"token": invite["token"]})
+        r = client.post("/api/team/redeem", json={"token": invite["token"]})
+        assert r.status_code == 400
+
+    def test_expired_invite_rejected(self, client):
+        from datetime import datetime, timedelta, timezone
+        body = _signup(client, "+917001000014")
+        headers = _auth(body["token"])
+        invite = client.post("/api/team/invite", headers=headers).json()
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(
+            server.db.team_invites.update_one(
+                {"token": invite["token"]},
+                {"$set": {"expires_at": (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()}},
+            )
+        )
+        r = client.post("/api/team/redeem", json={"token": invite["token"]})
+        assert r.status_code == 400
+
+    def test_unknown_token_rejected(self, client):
+        r = client.post("/api/team/redeem", json={"token": "bogus-token"})
+        assert r.status_code == 404

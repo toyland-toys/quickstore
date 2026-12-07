@@ -30,7 +30,10 @@ export default function RootLayout() {
         // got redirected away before it could render, since this effect
         // otherwise always sends a fresh page load to onboarding/pin-lock
         // regardless of which URL was actually requested.
-        if (pathname === '/admin') return;
+        // /team-join is a one-time invite link (see team-access.tsx /
+        // team-join.tsx) opened fresh from an email/WhatsApp message, often
+        // with no local session at all -- same reasoning applies.
+        if (pathname === '/admin' || pathname === '/team-join') return;
         if (!t) router.replace('/onboarding/phone');
         else router.replace('/pin-lock');
       })();

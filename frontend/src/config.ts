@@ -135,3 +135,17 @@ export function publicShopOrigin(): string {
 export function publicShopOriginDisplay(): string {
   return publicShopOrigin().replace(/^https?:\/\//, '');
 }
+
+/**
+ * The origin this seller app itself is being served from -- for links meant
+ * to open the app (e.g. a team-access invite), not the public storefront.
+ * On web that's just the current page's origin; a team invite link is only
+ * ever expected to be opened in a browser (from an email/WhatsApp message),
+ * so the same storefront-origin fallback is good enough on native too.
+ */
+export function appOrigin(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return publicShopOrigin();
+}

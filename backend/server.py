@@ -100,9 +100,23 @@ def _proxy_url_for(value: str) -> str:
 def normalize_image_urls(urls: List[str]) -> List[str]:
     return [_proxy_url_for(u) for u in urls if u]
 
-def sign_product(p: Dict[str, Any]) -> Dict[str, Any]:
+def compute_jewellery_price(product: Dict[str, Any], metal_rates: Dict[str, Any]) -> float:
+    """Gold/silver jewellery is priced off the seller's current per-gram rate,
+    not a price fixed at creation time -- rates move daily, so a stored price
+    would go stale the moment the seller updates them. Making and stone
+    charges are flat add-ons on top of the metal's own value."""
+    metal_type = product.get("metal_type")
+    rate = (metal_rates or {}).get(f"{metal_type}_per_gram") or 0
+    net_weight = product.get("net_weight") or 0
+    making = product.get("making_charges") or 0
+    stone = product.get("stone_charges") or 0
+    return round(net_weight * rate + making + stone, 2)
+
+def sign_product(p: Dict[str, Any], metal_rates: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     if isinstance(p, dict) and isinstance(p.get("image_urls"), list):
         p["image_urls"] = [_proxy_url_for(u) for u in p["image_urls"]]
+    if isinstance(p, dict) and p.get("product_type") == "jewellery":
+        p["price"] = compute_jewellery_price(p, metal_rates or {})
     return p
 
 def sign_order(o: Dict[str, Any]) -> Dict[str, Any]:
@@ -118,6 +132,8 @@ def sign_shop(shop: Dict[str, Any]) -> Dict[str, Any]:
             shop["logo_url"] = _proxy_url_for(shop["logo_url"])
         if shop.get("banner_url"):
             shop["banner_url"] = _proxy_url_for(shop["banner_url"])
+        if shop.get("header_image_url"):
+            shop["header_image_url"] = _proxy_url_for(shop["header_image_url"])
     return shop
 
 # ---------- Helpers ----------
@@ -238,6 +254,21 @@ class ShopCustomization(BaseModel):
     gate_required: Optional[bool] = None
     gate_title: Optional[str] = None
     gate_subtitle: Optional[str] = None
+    # Theme: "light" or "dark". A header_image_url, when set, replaces bg_color
+    # as the storefront header's background entirely -- the two are mutually
+    # exclusive in the UI, not layered.
+    theme: Optional[str] = None
+    header_image_url: Optional[str] = None
+    # Basic details
+    currency: Optional[str] = None  # ISO 4217-ish code shown next to prices, e.g. "INR"
+    email: Optional[str] = None
+    about: Optional[str] = None
+    facebook_url: Optional[str] = None
+    instagram_url: Optional[str] = None
+    youtube_url: Optional[str] = None
+    twitter_url: Optional[str] = None
+    # Inventory
+    hide_out_of_stock: Optional[bool] = None
 
 class GroupCreate(BaseModel):
     name: str
@@ -248,11 +279,20 @@ class GroupUpdate(BaseModel):
 class ProductIn(BaseModel):
     title: str
     description: Optional[str] = ""
-    price: float
+    price: float = 0
     min_quantity: int = 1
     status: str = "Available"  # Available, Limited stock, Will be available shortly, Out of stock
     group_id: Optional[str] = None
     image_urls: List[str] = []
+    # "default" (price is as entered) or "jewellery" (price is computed live from
+    # the seller's current metal rate -- see compute_jewellery_price). `price`
+    # above is ignored on input for jewellery products; it's always recomputed.
+    product_type: str = "default"
+    metal_type: Optional[str] = None  # 'gold' or 'silver', jewellery only
+    gross_weight: Optional[float] = None  # grams, informational only (includes stones)
+    net_weight: Optional[float] = None    # grams, drives the metal cost
+    making_charges: Optional[float] = None
+    stone_charges: Optional[float] = None
 
 class OrderItemIn(BaseModel):
     product_id: str
@@ -444,6 +484,7 @@ async def me(user=Depends(current_user)):
         "has_pin": bool(user.get("pin_hash")),
         "shop": sign_shop(user.get("shop", {})),
         "subscription": entitlement.compute_status(user),
+        "metal_rates": user.get("metal_rates") or {"gold_per_gram": 0, "silver_per_gram": 0},
     }
 
 @api.put("/me/shop")
@@ -453,6 +494,86 @@ async def update_shop(body: ShopCustomization, user=Depends(current_user)):
     shop.update(update)
     await db.users.update_one({"id": user["id"]}, {"$set": {"shop": shop}})
     return {"ok": True, "shop": sign_shop(dict(shop))}
+
+class MetalRatesUpdate(BaseModel):
+    gold_per_gram: Optional[float] = None
+    silver_per_gram: Optional[float] = None
+
+@api.put("/me/metal-rates")
+async def update_metal_rates(body: MetalRatesUpdate, user=Depends(current_user)):
+    """Jewellery products never store a fixed price -- it's computed from
+    whichever rate is current here every time it's read (see
+    compute_jewellery_price), so updating this immediately reprices every
+    jewellery product in the catalog and on the live storefront."""
+    rates = user.get("metal_rates") or {}
+    update = body.dict(exclude_unset=True)
+    for key, value in update.items():
+        if value is not None and value < 0:
+            raise HTTPException(400, f"{key} must not be negative")
+    rates.update({k: v for k, v in update.items() if v is not None})
+    rates["updated_at"] = now_iso()
+    await db.users.update_one({"id": user["id"]}, {"$set": {"metal_rates": rates}})
+    return rates
+
+class SelfDeleteConfirm(BaseModel):
+    confirm_mobile_number: str  # same cheap-guardrail pattern as the admin delete
+
+@api.delete("/me")
+async def delete_my_account(body: SelfDeleteConfirm, user=Depends(current_user)):
+    """Seller-initiated account deletion -- irreversible, same cascade as the
+    admin panel's delete. Requires the seller to re-type their own mobile
+    number, since there's no separate confirmation step like a password."""
+    if body.confirm_mobile_number.strip() != user["mobile_number"]:
+        raise HTTPException(400, "confirm_mobile_number does not match your account's number")
+    await _delete_seller_account(user)
+    return {"ok": True}
+
+# ---------- Team account access ----------
+# Lets a seller hand full access to their own account to a teammate, by
+# sharing a link (email/WhatsApp) that logs the recipient straight in --
+# same account, same permissions as the owner. No separate role/permission
+# system exists anywhere else in this app, so this intentionally isn't one
+# either: the link IS the access, for a short window, nothing more granular.
+TEAM_INVITE_TTL_SECONDS = 300
+
+@api.post("/team/invite")
+async def create_team_invite(user=Depends(current_user)):
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(seconds=TEAM_INVITE_TTL_SECONDS)
+    await db.team_invites.insert_one({
+        "token": token,
+        "seller_id": user["id"],
+        "expires_at": expires_at.isoformat(),
+        "used": False,
+        "created_at": now_iso(),
+    })
+    return {"token": token, "expires_in_seconds": TEAM_INVITE_TTL_SECONDS, "expires_at": expires_at.isoformat()}
+
+class TeamRedeem(BaseModel):
+    token: str
+
+@api.post("/team/redeem")
+async def redeem_team_invite(body: TeamRedeem):
+    invite = await db.team_invites.find_one({"token": body.token}, {"_id": 0})
+    if not invite:
+        raise HTTPException(404, "This link is invalid.")
+    if invite["used"]:
+        raise HTTPException(400, "This link has already been used.")
+    if datetime.now(timezone.utc) > datetime.fromisoformat(invite["expires_at"]):
+        raise HTTPException(400, "This link has expired.")
+    user = await db.users.find_one({"id": invite["seller_id"]}, {"_id": 0})
+    if not user:
+        raise HTTPException(404, "This account no longer exists.")
+    await db.team_invites.update_one({"token": body.token}, {"$set": {"used": True}})
+    return {
+        "token": make_token(user["id"]),
+        "user": {
+            "id": user["id"],
+            "mobile_number": user["mobile_number"],
+            "handle": user.get("handle"),
+            "shop": sign_shop(user.get("shop", {})),
+        },
+    }
 
 # ---------- Groups ----------
 @api.get("/groups")
@@ -490,7 +611,8 @@ async def list_products(user=Depends(current_user), group_id: Optional[str] = No
         query["$or"] = [{"title": {"$regex": q, "$options": "i"}}, {"description": {"$regex": q, "$options": "i"}}]
     cur = db.products.find(query, {"_id": 0}).sort("created_at", -1)
     items = await cur.to_list(1000)
-    return [sign_product(p) for p in items]
+    rates = user.get("metal_rates") or {}
+    return [sign_product(p, rates) for p in items]
 
 @api.post("/products")
 async def create_product(body: ProductIn, user=Depends(current_user)):
@@ -516,14 +638,14 @@ async def create_product(body: ProductIn, user=Depends(current_user)):
     })
     await db.products.insert_one(doc.copy())
     doc.pop("_id", None)
-    return sign_product(doc)
+    return sign_product(doc, user.get("metal_rates"))
 
 @api.get("/products/{pid}")
 async def get_product(pid: str, user=Depends(current_user)):
     p = await db.products.find_one({"id": pid, "seller_id": user["id"]}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Not found")
-    return sign_product(p)
+    return sign_product(p, user.get("metal_rates"))
 
 @api.put("/products/{pid}")
 async def update_product(pid: str, body: ProductIn, user=Depends(current_user)):
@@ -534,7 +656,7 @@ async def update_product(pid: str, body: ProductIn, user=Depends(current_user)):
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
     p = await db.products.find_one({"id": pid}, {"_id": 0})
-    return sign_product(p)
+    return sign_product(p, user.get("metal_rates"))
 
 @api.delete("/products/{pid}")
 async def delete_product(pid: str, user=Depends(current_user)):
@@ -718,12 +840,15 @@ async def shop_html(handle: str, request: Request):
         )
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
     products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    shop = sign_shop(dict(user.get("shop", {})))
+    if shop.get("hide_out_of_stock"):
+        products = [p for p in products if p.get("status") != "Out of stock"]
     return templates.TemplateResponse("storefront.html", {
         "request": request,
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
-        "shop": sign_shop(dict(user.get("shop", {}))),
+        "shop": shop,
         "groups": groups,
-        "products": [sign_product(p) for p in products],
+        "products": [sign_product(p, user.get("metal_rates")) for p in products],
         "canonical_url": str(request.url),
     })
 
@@ -736,15 +861,18 @@ async def storefront(handle: str):
         raise HTTPException(503, "This store is temporarily unavailable")
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
     products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    shop = sign_shop(user.get("shop", {}))
+    if shop.get("hide_out_of_stock"):
+        products = [p for p in products if p.get("status") != "Out of stock"]
     return {
         "seller": {
             "id": user["id"],
             "handle": user["handle"],
-            "shop": sign_shop(user.get("shop", {})),
+            "shop": shop,
             "mobile_number": user["mobile_number"],
         },
         "groups": groups,
-        "products": [sign_product(p) for p in products],
+        "products": [sign_product(p, user.get("metal_rates")) for p in products],
     }
 
 @api.post("/storefront/{handle}/orders")
@@ -760,6 +888,7 @@ async def create_buyer_order(handle: str, body: OrderCreate):
         p = await db.products.find_one({"id": it.product_id, "seller_id": user["id"]}, {"_id": 0})
         if not p:
             continue
+        p = sign_product(p, user.get("metal_rates"))
         items_out.append({
             "product_id": p["id"],
             "title": p["title"],
@@ -913,7 +1042,7 @@ async def _delete_seller_images(seller_id: str, shop: Dict[str, Any]) -> None:
     should still be deletable even if one stale/already-gone file 404s."""
     store = get_storage()
     keys = set()
-    for field in ("logo_url", "banner_url"):
+    for field in ("logo_url", "banner_url", "header_image_url"):
         key = _extract_storage_key(shop.get(field))
         if key:
             keys.add(key)
@@ -928,6 +1057,19 @@ async def _delete_seller_images(seller_id: str, shop: Dict[str, Any]) -> None:
             await asyncio.to_thread(store.delete, key)
         except Exception:
             logger.warning(f"could not delete storage key {key} while deleting seller {seller_id}", exc_info=True)
+
+async def _delete_seller_account(user: Dict[str, Any]) -> None:
+    """The actual delete cascade, shared by the admin delete endpoint and the
+    seller's own self-service delete: products, groups, orders, visitors,
+    uploaded images, the OTP record, and the account itself. Irreversible."""
+    seller_id = user["id"]
+    await _delete_seller_images(seller_id, user.get("shop") or {})
+    await db.products.delete_many({"seller_id": seller_id})
+    await db.groups.delete_many({"seller_id": seller_id})
+    await db.orders.delete_many({"seller_id": seller_id})
+    await db.visitors.delete_many({"seller_id": seller_id})
+    await db.otp_codes.delete_one({"mobile_number": user["mobile_number"]})
+    await db.users.delete_one({"id": seller_id})
 
 def _seller_summary(user: Dict[str, Any]) -> Dict[str, Any]:
     return {
@@ -1066,14 +1208,7 @@ async def admin_delete_seller(seller_id: str, body: AdminDeleteSellerConfirm, s:
         raise HTTPException(404, "Seller not found")
     if body.confirm_mobile_number.strip() != user["mobile_number"]:
         raise HTTPException(400, "confirm_mobile_number does not match this seller's number")
-
-    await _delete_seller_images(seller_id, user.get("shop") or {})
-    await db.products.delete_many({"seller_id": seller_id})
-    await db.groups.delete_many({"seller_id": seller_id})
-    await db.orders.delete_many({"seller_id": seller_id})
-    await db.visitors.delete_many({"seller_id": seller_id})
-    await db.otp_codes.delete_one({"mobile_number": user["mobile_number"]})
-    await db.users.delete_one({"id": seller_id})
+    await _delete_seller_account(user)
     return {"ok": True}
 
 @api.get("/admin/stats")

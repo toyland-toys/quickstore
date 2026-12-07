@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ 'dark' if shop.theme == 'dark' else 'light' }}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
@@ -18,6 +18,13 @@
   --bg:#FAFAF8; --surface:#fff; --ink:#1A1A1A; --mute:#6A6A68;
   --border:#E5E5E3; --soft:#F2F2F0; --ok:#317159; --warn:#B27C12; --err:#B94A4A;
   --shadow:0 1px 2px rgba(0,0,0,.04), 0 8px 24px -16px rgba(0,0,0,.10);
+  --search-bg:rgba(250,250,248,.86);
+}
+html[data-theme="dark"]{
+  --bg:#141414; --surface:#1E1E1E; --ink:#F2F2F0; --mute:#A0A09D;
+  --border:#2E2E2C; --soft:#262624;
+  --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 24px -16px rgba(0,0,0,.5);
+  --search-bg:rgba(20,20,20,.86);
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
@@ -27,6 +34,12 @@ a{color:inherit;text-decoration:none}
 img{display:block;max-width:100%}
 .container{max-width:1200px;margin:0 auto;padding:0 16px}
 header.banner{background:var(--brand);color:#fff;padding:32px 0 28px;position:relative;overflow:hidden}
+{% if shop.header_image_url %}
+/* A header image replaces the brand-color background entirely -- the two
+   are mutually exclusive, not layered -- but keeps the same dark overlay so
+   the title text stays legible over any photo. */
+header.banner{background-image:url("{{ shop.header_image_url }}");background-size:cover;background-position:center}
+{% endif %}
 header.banner::after{content:"";position:absolute;inset:0;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.25));pointer-events:none}
 header.banner .inner{position:relative;z-index:1}
 .shop-title{font-size:32px;font-weight:800;letter-spacing:-.5px;margin:0}
@@ -35,7 +48,7 @@ header.banner .inner{position:relative;z-index:1}
 .chip-stat{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);
   border:1px solid rgba(255,255,255,.25);padding:5px 12px;border-radius:999px;font-size:13px;backdrop-filter:blur(4px)}
 
-.search-wrap{position:sticky;top:0;z-index:30;background:rgba(250,250,248,.86);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--border)}
+.search-wrap{position:sticky;top:0;z-index:30;background:var(--search-bg);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--border)}
 .search-row{display:flex;gap:8px;padding:10px 0;align-items:center}
 .search{flex:1;display:flex;align-items:center;gap:8px;background:var(--surface);
   border:1px solid var(--border);border-radius:999px;padding:10px 16px;font-size:15px}
