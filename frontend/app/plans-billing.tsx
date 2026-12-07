@@ -1,10 +1,11 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { notify } from '@/src/utils/alert';
 
 type PlanKey = 'free' | 'standard' | 'business' | 'enterprise';
 
@@ -55,7 +56,7 @@ export default function PlansBilling() {
   // server-side in production regardless of what the app sends.
   const upgrade = async (planKey: PlanKey) => {
     if (!current?.dev_mode) {
-      Alert.alert(
+      notify(
         'Coming soon',
         "In-app purchase isn't wired up in this build yet. Once it is, tapping Upgrade here will start the Apple/Google purchase flow for this plan.",
       );
@@ -66,7 +67,7 @@ export default function PlansBilling() {
       const status = await api('/billing/dev/subscribe', { method: 'POST', body: { plan: planKey } });
       setCurrent(status);
     } catch (e: any) {
-      Alert.alert('Could not switch plan', e.message);
+      notify('Could not switch plan', e.message);
     } finally {
       setSwitching(null);
     }

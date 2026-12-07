@@ -1,10 +1,11 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Alert, TextInput, Modal, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, TextInput, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { api, getAdminPin } from '@/src/api/client';
+import { notify, confirmAction } from '@/src/utils/alert';
 
 const PLAN_KEYS = ['free', 'standard', 'business', 'enterprise'];
 
@@ -47,7 +48,7 @@ export default function AdminSellers() {
       setTotal(list.total);
       setStats(s);
     } catch (e: any) {
-      Alert.alert('Could not load sellers', e.message);
+      notify('Could not load sellers', e.message);
     } finally {
       setLoading(false);
     }
@@ -61,7 +62,7 @@ export default function AdminSellers() {
       const d = await adminApi(`/admin/sellers/${sellerId}`);
       setDetail(d);
     } catch (e: any) {
-      Alert.alert('Could not load seller', e.message);
+      notify('Could not load seller', e.message);
     } finally {
       setDetailLoading(false);
     }
@@ -75,7 +76,7 @@ export default function AdminSellers() {
       setDetail({ ...detail, subscription: sub });
       load(query);
     } catch (e: any) {
-      Alert.alert('Could not change plan', e.message);
+      notify('Could not change plan', e.message);
     } finally {
       setBusy(false);
     }
@@ -83,31 +84,25 @@ export default function AdminSellers() {
 
   const deleteSeller = () => {
     if (!detail) return;
-    Alert.alert(
+    const performDelete = async () => {
+      setBusy(true);
+      try {
+        await adminApi(`/admin/sellers/${detail.id}`, {
+          method: 'DELETE',
+          body: { confirm_mobile_number: detail.mobile_number },
+        });
+        setDetail(null);
+        load(query);
+      } catch (e: any) {
+        notify('Could not delete seller', e.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+    confirmAction(
       'Delete this seller fully?',
       `This permanently removes ${detail.mobile_number} (${detail.handle || 'no handle'}) and all of their products, orders, groups, and visitors. Their mobile number becomes available for a fresh signup. This cannot be undone.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete permanently',
-          style: 'destructive',
-          onPress: async () => {
-            setBusy(true);
-            try {
-              await adminApi(`/admin/sellers/${detail.id}`, {
-                method: 'DELETE',
-                body: { confirm_mobile_number: detail.mobile_number },
-              });
-              setDetail(null);
-              load(query);
-            } catch (e: any) {
-              Alert.alert('Could not delete seller', e.message);
-            } finally {
-              setBusy(false);
-            }
-          },
-        },
-      ],
+      { text: 'Delete permanently', style: 'destructive', onPress: performDelete },
     );
   };
 

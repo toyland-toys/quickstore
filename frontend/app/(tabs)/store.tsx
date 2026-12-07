@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Switch, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Switch, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,6 +9,7 @@ import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, clearToken } from '@/src/api/client';
 import { publicShopOrigin, publicShopOriginDisplay } from '@/src/config';
+import { notify } from '@/src/utils/alert';
 
 export default function StoreSettings() {
   const router = useRouter();
@@ -70,9 +71,9 @@ export default function StoreSettings() {
         gate_subtitle: gateSubtitle,
       }});
       await load();
-      Alert.alert('Saved', 'Storefront updated successfully.');
+      notify('Saved', 'Storefront updated successfully.');
     } catch (e: any) {
-      Alert.alert('Save failed', e.message);
+      notify('Save failed', e.message);
     } finally { setSaving(false); }
   };
 
@@ -86,7 +87,7 @@ export default function StoreSettings() {
         <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 140 }} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>Store settings</Text>
 
-          <Pressable testID="store-copy-link" onPress={() => { Clipboard.setStringAsync(url); Alert.alert('Copied', 'Storefront link copied to clipboard.'); }} style={[styles.linkBox, { backgroundColor: color + '20' }]}>
+          <Pressable testID="store-copy-link" onPress={() => { Clipboard.setStringAsync(url); notify('Copied', 'Storefront link copied to clipboard.'); }} style={[styles.linkBox, { backgroundColor: color + '20' }]}>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 11, color: theme.color.onSurfaceMuted }}>Your public storefront</Text>
               <Text style={{ fontSize: 14, fontWeight: '700', color: theme.color.onSurface }} numberOfLines={1}>{displayUrl}</Text>

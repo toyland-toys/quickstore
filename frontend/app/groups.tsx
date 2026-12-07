@@ -1,11 +1,12 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, FlatList, Alert } from 'react-native';
+import { View, Text, StyleSheet, Pressable, TextInput, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
+import { confirmAction } from '@/src/utils/alert';
 
 export default function Groups() {
   const router = useRouter();
@@ -27,10 +28,11 @@ export default function Groups() {
   };
 
   const remove = (g: any) => {
-    Alert.alert('Delete group?', `"${g.name}" will be removed; products inside become ungrouped.`, [
-      { text: 'Cancel', style: 'cancel' },
+    confirmAction(
+      'Delete group?',
+      `"${g.name}" will be removed; products inside become ungrouped.`,
       { text: 'Delete', style: 'destructive', onPress: async () => { await api(`/groups/${g.id}`, { method: 'DELETE' }); load(); } },
-    ]);
+    );
   };
 
   return (

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable, KeyboardAvoidingView, Platform, Alert, Switch } from 'react-native';
+import { View, Text, StyleSheet, Pressable, KeyboardAvoidingView, Platform, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import { theme } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, getAdminPin, setAdminPin } from '@/src/api/client';
+import { notify } from '@/src/utils/alert';
 
 export default function Admin() {
   const router = useRouter();
@@ -40,7 +41,7 @@ export default function Admin() {
   const toggleProvider = async (value: boolean) => {
     const next = value ? 'twilio' : 'dev';
     if (next === 'twilio' && !twilioConfigured) {
-      Alert.alert(
+      notify(
         'Twilio not configured',
         "Set TWILIO_ACCOUNT_SID, either TWILIO_AUTH_TOKEN or TWILIO_API_KEY+TWILIO_API_SECRET, and either TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM_NUMBER on the backend, then try again."
       );
@@ -52,20 +53,20 @@ export default function Admin() {
       await api('/admin/settings', { method: 'PUT', auth: false, headers: { 'x-admin-pin': p || '' }, body: { otp_provider: next } });
       setProvider(next);
     } catch (e: any) {
-      Alert.alert('Could not switch provider', e.message);
+      notify('Could not switch provider', e.message);
     } finally { setTogglingProvider(false); }
   };
 
   const changeAdminPin = async () => {
-    if (!/^\d{6,10}$/.test(newPin)) { Alert.alert('Invalid PIN', '6-10 digits'); return; }
+    if (!/^\d{6,10}$/.test(newPin)) { notify('Invalid PIN', '6-10 digits'); return; }
     const p = await getAdminPin();
     try {
       await api('/admin/settings', { method: 'PUT', auth: false, headers: { 'x-admin-pin': p || '' }, body: { admin_pin: newPin } });
       await setAdminPin(newPin);
       setNewPin('');
-      Alert.alert('Updated', 'Admin PIN updated.');
+      notify('Updated', 'Admin PIN updated.');
     } catch (e: any) {
-      Alert.alert('Could not update PIN', e.message);
+      notify('Could not update PIN', e.message);
     }
   };
 

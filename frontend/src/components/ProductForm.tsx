@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, KeyboardAvoidingView, Platform, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,7 @@ import { theme, STATUS_OPTIONS, STATUS_COLORS } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, uploadImage } from '@/src/api/client';
+import { notify, confirmAction } from '@/src/utils/alert';
 
 type Props = { mode: 'new' | 'edit' };
 
@@ -44,9 +45,9 @@ export function ProductForm({ mode }: Props) {
   }, [id, mode]);
 
   const pickImage = async () => {
-    if (images.length >= 5) { Alert.alert('Limit', 'Up to 5 images allowed'); return; }
+    if (images.length >= 5) { notify('Limit', 'Up to 5 images allowed'); return; }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) { Alert.alert('Permission required', 'Allow photo access to add images'); return; }
+    if (!perm.granted) { notify('Permission required', 'Allow photo access to add images'); return; }
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.9 });
     if (res.canceled || !res.assets?.[0]) return;
     const asset = res.assets[0];
@@ -64,7 +65,7 @@ export function ProductForm({ mode }: Props) {
       await uploadImage(presign.upload_url, manipulated.uri, ct);
       setImages(curr => [...curr, presign.public_url]);
     } catch (e: any) {
-      Alert.alert('Upload failed', e.message);
+      notify('Upload failed', e.message);
     } finally { setUploading(false); }
   };
 
@@ -72,7 +73,7 @@ export function ProductForm({ mode }: Props) {
     const p = parseFloat(price);
     const m = parseInt(moq, 10);
     if (!title.trim() || isNaN(p) || p < 0 || isNaN(m) || m < 1) {
-      Alert.alert('Missing info', 'Please fill title, valid price and MOQ');
+      notify('Missing info', 'Please fill title, valid price and MOQ');
       return;
     }
     const body = { title: title.trim(), description: desc, price: p, min_quantity: m, status, group_id: groupId, image_urls: images };
@@ -82,16 +83,17 @@ export function ProductForm({ mode }: Props) {
       else await api('/products', { method: 'POST', body });
       router.back();
     } catch (e: any) {
-      Alert.alert('Save failed', e.message);
+      notify('Save failed', e.message);
     } finally { setSaving(false); }
   };
 
-  const remove = async () => {
+  const remove = () => {
     if (!id) return;
-    Alert.alert('Delete product?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: async () => { await api(`/products/${id}`, { method: 'DELETE' }); router.back(); } },
-    ]);
+    confirmAction('Delete product?', 'This cannot be undone.', {
+      text: 'Delete',
+      style: 'destructive',
+      onPress: async () => { await api(`/products/${id}`, { method: 'DELETE' }); router.back(); },
+    });
   };
 
   if (loading) return <SafeAreaView style={styles.safe}><ActivityIndicator color={theme.color.brand} style={{ marginTop: 40 }} /></SafeAreaView>;
