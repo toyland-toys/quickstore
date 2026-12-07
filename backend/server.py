@@ -893,6 +893,147 @@ async def update_admin_settings(body: AdminSettingsUpdate, s: Dict[str, Any] = D
     s = await get_settings()
     return {"otp_provider": s["otp_provider"]}
 
+# ---------- Admin: seller management ----------
+def _extract_storage_key(image_url: Optional[str]) -> Optional[str]:
+    """Reverse of build_public_url: pull the storage key back out of a proxy
+    URL (/api/images?key=...), if that's what we're looking at."""
+    if not image_url or "/api/images?key=" not in image_url:
+        return None
+    from urllib.parse import unquote, urlsplit, parse_qs
+
+    qs = parse_qs(urlsplit(image_url).query)
+    values = qs.get("key")
+    return unquote(values[0]) if values else None
+
+async def _delete_seller_images(seller_id: str, shop: Dict[str, Any]) -> None:
+    """Best-effort: delete every image a seller owns from the configured
+    storage backend. Failures are logged, not raised -- a seller record
+    should still be deletable even if one stale/already-gone file 404s."""
+    store = get_storage()
+    keys = set()
+    for field in ("logo_url", "banner_url"):
+        key = _extract_storage_key(shop.get(field))
+        if key:
+            keys.add(key)
+    products = await db.products.find({"seller_id": seller_id}, {"_id": 0, "image_urls": 1}).to_list(10000)
+    for p in products:
+        for url in p.get("image_urls") or []:
+            key = _extract_storage_key(url)
+            if key:
+                keys.add(key)
+    for key in keys:
+        try:
+            await asyncio.to_thread(store.delete, key)
+        except Exception:
+            logger.warning(f"could not delete storage key {key} while deleting seller {seller_id}", exc_info=True)
+
+def _seller_summary(user: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": user["id"],
+        "mobile_number": user["mobile_number"],
+        "handle": user.get("handle"),
+        "shop_title": (user.get("shop") or {}).get("title") or "",
+        "created_at": user.get("created_at"),
+        "subscription": entitlement.compute_status(user),
+    }
+
+@api.get("/admin/sellers")
+async def admin_list_sellers(
+    q: Optional[str] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)
+):
+    query: Dict[str, Any] = {}
+    if q:
+        query["$or"] = [
+            {"mobile_number": {"$regex": re.escape(q), "$options": "i"}},
+            {"handle": {"$regex": re.escape(q), "$options": "i"}},
+            {"shop.title": {"$regex": re.escape(q), "$options": "i"}},
+        ]
+    limit = max(1, min(limit, 200))
+    total = await db.users.count_documents(query)
+    cur = db.users.find(query, {"_id": 0, "pin_hash": 0}).sort("created_at", -1).skip(max(0, offset)).limit(limit)
+    sellers = await cur.to_list(limit)
+    return {"total": total, "sellers": [_seller_summary(u) for u in sellers]}
+
+@api.get("/admin/sellers/{seller_id}")
+async def admin_get_seller(seller_id: str, s: Dict[str, Any] = Depends(require_admin)):
+    user = await db.users.find_one({"id": seller_id}, {"_id": 0, "pin_hash": 0})
+    if not user:
+        raise HTTPException(404, "Seller not found")
+    counts = {
+        "products": await db.products.count_documents({"seller_id": seller_id}),
+        "groups": await db.groups.count_documents({"seller_id": seller_id}),
+        "orders": await db.orders.count_documents({"seller_id": seller_id}),
+        "visitors": await db.visitors.count_documents({"seller_id": seller_id}),
+    }
+    return {**_seller_summary(user), "shop": sign_shop(dict(user.get("shop", {}))), "counts": counts}
+
+class AdminPlanOverride(BaseModel):
+    plan: str
+    days: Optional[int] = None  # defaults to the plan's own trial length, or 365 for a paid plan
+
+@api.put("/admin/sellers/{seller_id}/subscription")
+async def admin_set_seller_subscription(
+    seller_id: str, body: AdminPlanOverride, s: Dict[str, Any] = Depends(require_admin)
+):
+    """Manually grant/change a seller's plan -- e.g. to comp an account, or fix
+    one up after a support issue. Gated by the admin PIN, not by APP_ENV: this
+    is a legitimate platform-operator action, unlike POST /billing/dev/subscribe
+    which is a testing shortcut disabled outright in production."""
+    user = await db.users.find_one({"id": seller_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(404, "Seller not found")
+    if body.plan not in plans.PLANS:
+        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PLANS)}")
+    plan = plans.get_plan(body.plan)
+    default_days = plan["duration_days"] if body.plan == plans.FREE else 365
+    days = body.days if body.days is not None else default_days
+    period_end_iso = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat() if days else None
+    await _apply_subscription(
+        seller_id, plan=body.plan, source="admin", store_ref=f"admin-{gen_id()}",
+        product_id=f"admin_{body.plan}", period_end_iso=period_end_iso,
+    )
+    updated = await db.users.find_one({"id": seller_id}, {"_id": 0})
+    return entitlement.compute_status(updated)
+
+class AdminDeleteSellerConfirm(BaseModel):
+    confirm_mobile_number: str  # must match the seller's own number -- cheap guardrail against deleting the wrong row
+
+@api.delete("/admin/sellers/{seller_id}")
+async def admin_delete_seller(seller_id: str, body: AdminDeleteSellerConfirm, s: Dict[str, Any] = Depends(require_admin)):
+    """Fully removes a seller: their account, catalog, orders, visitors, and
+    uploaded images, and frees up their mobile number for a fresh signup.
+    Irreversible -- there is no soft-delete/undo."""
+    user = await db.users.find_one({"id": seller_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(404, "Seller not found")
+    if body.confirm_mobile_number.strip() != user["mobile_number"]:
+        raise HTTPException(400, "confirm_mobile_number does not match this seller's number")
+
+    await _delete_seller_images(seller_id, user.get("shop") or {})
+    await db.products.delete_many({"seller_id": seller_id})
+    await db.groups.delete_many({"seller_id": seller_id})
+    await db.orders.delete_many({"seller_id": seller_id})
+    await db.visitors.delete_many({"seller_id": seller_id})
+    await db.otp_codes.delete_one({"mobile_number": user["mobile_number"]})
+    await db.users.delete_one({"id": seller_id})
+    return {"ok": True}
+
+@api.get("/admin/stats")
+async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
+    total_sellers = await db.users.count_documents({})
+    plan_counts = {}
+    for key in plans.PLANS:
+        plan_counts[key] = await db.users.count_documents({"subscription.plan": key})
+    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    return {
+        "total_sellers": total_sellers,
+        "sellers_by_plan": plan_counts,
+        "new_sellers_last_7_days": await db.users.count_documents({"created_at": {"$gte": week_ago}}),
+        "total_products": await db.products.count_documents({}),
+        "total_orders": await db.orders.count_documents({}),
+        "sellers_with_handle": await db.users.count_documents({"handle": {"$ne": None}}),
+    }
+
 # ---------- Billing (Apple / Google Play subscriptions) ----------
 # Mobile-only: there is no web checkout, so every paid plan starts life as a
 # StoreKit2 purchase or a Play Billing purchase in the native app. The app

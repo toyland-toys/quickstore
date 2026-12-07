@@ -98,6 +98,14 @@ export default function Admin() {
                 <Switch testID="admin-twilio-toggle" value={provider === 'twilio'} onValueChange={toggleProvider} disabled={togglingProvider} />
               </View>
               <View style={{ height: 16 }} />
+              <Pressable testID="admin-manage-sellers-btn" onPress={() => router.push('/admin-sellers')} style={styles.card}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>Manage sellers</Text>
+                  <Text style={styles.cardSub}>View, change plans, or fully delete onboarded sellers</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+              </Pressable>
+              <View style={{ height: 16 }} />
               <Text style={styles.heading}>Change admin PIN</Text>
               <FormField testID="admin-new-pin-input" label="New PIN (6-10 digits)" keyboardType="number-pad" secureTextEntry value={newPin} onChangeText={setNewPin} />
               <PrimaryButton testID="admin-change-pin-btn" title="Update admin PIN" onPress={changeAdminPin} />
