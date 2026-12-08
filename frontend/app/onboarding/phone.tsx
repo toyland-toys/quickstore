@@ -38,7 +38,7 @@ export default function PhoneScreen() {
           <View style={styles.logoCircle}>
             <Ionicons name="storefront" size={28} color={theme.color.brand} />
           </View>
-          <Text style={styles.title}>Welcome to QuickStore</Text>
+          <Text style={styles.title}>Welcome to NowSell</Text>
           <Text style={styles.subtitle}>Run your wholesale toy shop from your phone.</Text>
           <View style={{ height: 32 }} />
           <FormField

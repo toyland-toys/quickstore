@@ -35,7 +35,7 @@ export default function TeamAccess() {
   };
 
   const copy = () => { if (link) { Clipboard.setStringAsync(link); notify('Copied', 'Invite link copied to clipboard.'); } };
-  const shareEmail = () => { if (link) Linking.openURL(`mailto:?subject=${encodeURIComponent('QuickSell account access')}&body=${encodeURIComponent(link)}`).catch(() => {}); };
+  const shareEmail = () => { if (link) Linking.openURL(`mailto:?subject=${encodeURIComponent('NowSell account access')}&body=${encodeURIComponent(link)}`).catch(() => {}); };
   const shareWhatsApp = () => { if (link) Linking.openURL(`https://wa.me/?text=${encodeURIComponent(link)}`).catch(() => {}); };
 
   return (
