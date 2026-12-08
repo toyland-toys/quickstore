@@ -40,6 +40,7 @@
 {% endif %}
 {% endif %}
 <meta name="twitter:card" content="summary_large_image" />
+<link rel="canonical" href="{{ canonical_url }}" />
 <style>
 :root{
   --brand:{{ shop.bg_color or '#C25B4E' }};
@@ -419,7 +420,19 @@ const INITIAL_PRODUCT_ID = {{ (shared_product.id if shared_product else none)|to
 
 // ----- Share -----
 function catalogShareUrl(){ return window.location.origin + '/api/shop/' + HANDLE; }
-function productShareUrl(id){ return window.location.origin + '/api/shop/' + HANDLE + '/p/' + id; }
+// Mirrors slugify()/product_share_path() in server.py -- keep them in sync.
+// The slug here is purely cosmetic; the server only ever looks up the UUID
+// on the end, so a stale/mismatched slug (e.g. built from a cached title)
+// still resolves correctly.
+function slugify(text){
+  const s = (text||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  return (s.slice(0,60).replace(/-+$/,'')) || 'product';
+}
+function productShareUrl(id){
+  const p = PRODS_BY_ID[id];
+  const slug = p ? slugify(p.title) : '';
+  return window.location.origin + '/api/shop/' + HANDLE + '/p/' + (slug ? slug + '-' : '') + id;
+}
 let shareCtx = null;
 function openShare(url, title, text){
   // The OS share sheet (if the browser supports it) already covers every

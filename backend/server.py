@@ -827,6 +827,36 @@ def _storefront_open(user: Dict[str, Any]) -> bool:
     (active plan/trial) and not suspended by an admin -- either one closes it."""
     return not user.get("is_suspended") and entitlement.is_active(user)
 
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+
+def slugify(text: str) -> str:
+    """"Toy Gun" -> "toy-gun". Purely cosmetic -- never the lookup key on its
+    own, so it doesn't need to be unique or stored anywhere; see
+    product_share_path below for why."""
+    slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+    return slug[:60].strip("-") or "product"
+
+def product_share_path(handle: str, product: Dict[str, Any]) -> str:
+    """The real lookup key is always the UUID on the end -- a human-readable
+    slug in front of it is nice for SEO/sharing but is never trusted for
+    anything. That sidesteps the two usual problems with slug URLs: two
+    products with the same title would collide on a bare slug, and editing a
+    product's title would break every link already shared for it. Putting
+    the UUID on the end means neither can happen -- the slug can be
+    regenerated from whatever the title is right now without touching what
+    actually resolves the link."""
+    return f"/shop/{handle}/p/{slugify(product['title'])}-{product['id']}"
+
+def _extract_product_id(slug_and_id: str) -> Optional[str]:
+    """Reverses product_share_path: the UUID is always the last 36
+    characters, whatever human-readable text precedes it. Also accepts a
+    bare UUID with no slug at all, so links shared before this existed keep
+    working unchanged."""
+    if len(slug_and_id) < 36:
+        return None
+    candidate = slug_and_id[-36:]
+    return candidate if _UUID_RE.match(candidate) else None
+
 def _absolute_url(request: Request, url: Optional[str]) -> Optional[str]:
     """og:image (and friends) must be a fully-qualified URL per the Open Graph
     spec -- a root-relative path like /api/images?key=... is invalid there,
@@ -907,13 +937,20 @@ async def shop_html(handle: str, request: Request):
         "product_json_ld": None,
     })
 
-@api.get("/shop/{handle}/p/{product_id}", response_class=HTMLResponse)
-async def shop_product_share(handle: str, product_id: str, request: Request):
+@api.get("/shop/{handle}/p/{slug_and_id}", response_class=HTMLResponse)
+async def shop_product_share(handle: str, slug_and_id: str, request: Request):
     """A dedicated, crawlable URL for sharing one product -- WhatsApp/Facebook
     read Open Graph tags from the URL itself (they don't run the page's JS),
     so a product share needs its own page with that product's own title/image,
     not just a query param on the main storefront page. Renders the same
-    catalog underneath and auto-opens this product's detail view on load."""
+    catalog underneath and auto-opens this product's detail view on load.
+
+    slug_and_id is "toy-gun-<uuid>" (see product_share_path) or a bare
+    "<uuid>" from a link shared before slugs existed -- either way, the UUID
+    on the end is the only part that's actually looked up."""
+    product_id = _extract_product_id(slug_and_id)
+    if not product_id:
+        return HTMLResponse("<h1>Product not found</h1>", status_code=404)
     user, shop, rest = await _load_storefront(handle)
     if not user:
         return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
@@ -927,7 +964,10 @@ async def shop_product_share(handle: str, product_id: str, request: Request):
     shared_product = next((p for p in products if p["id"] == product_id), None)
     if not shared_product:
         return HTMLResponse("<h1>Product not found</h1>", status_code=404)
-    canonical_url = str(request.url)
+    # Always the canonical slugged form in og:url/JSON-LD, even if this
+    # request came in on the old bare-UUID form -- one canonical URL per
+    # product for SEO, regardless of which variant a crawler was handed.
+    canonical_url = str(request.base_url).rstrip("/") + "/api" + product_share_path(handle, shared_product)
     og_image = _absolute_url(request, (shared_product.get("image_urls") or [None])[0]) \
         or _absolute_url(request, shop.get("banner_url") or shop.get("logo_url"))
     return templates.TemplateResponse("storefront.html", {

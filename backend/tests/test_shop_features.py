@@ -281,3 +281,57 @@ class TestSharePages:
         )
         r = client.get(f"/api/shop/shareme4/p/{p['id']}")
         assert r.status_code == 503
+
+
+class TestSEOSlugs:
+    def test_slugify(self):
+        assert server.slugify("Toy Gun") == "toy-gun"
+        assert server.slugify("Toy Gun!!") == "toy-gun"
+        assert server.slugify("Gold Ring 22K") == "gold-ring-22k"
+        assert server.slugify("!!!") == "product"  # nothing slug-worthy left -> safe fallback
+        assert server.slugify("") == "product"
+
+    def test_slug_and_id_url_resolves(self, client):
+        body = _signup(client, "+917001000022")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "slugshop1"}, headers=headers)
+        p = client.post("/api/products", json={"title": "Toy Gun", "price": 199}, headers=headers).json()
+        r = client.get(f"/api/shop/slugshop1/p/toy-gun-{p['id']}")
+        assert r.status_code == 200, r.text
+        assert f'const INITIAL_PRODUCT_ID = "{p["id"]}";' in r.text
+
+    def test_bare_uuid_still_works_for_backward_compatibility(self, client):
+        """Links shared before slugs existed must keep working unchanged."""
+        body = _signup(client, "+917001000023")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "slugshop2"}, headers=headers)
+        p = client.post("/api/products", json={"title": "Toy Gun", "price": 199}, headers=headers).json()
+        r = client.get(f"/api/shop/slugshop2/p/{p['id']}")
+        assert r.status_code == 200, r.text
+
+    def test_slug_is_cosmetic_only_mismatched_slug_still_resolves(self, client):
+        """The slug is never trusted -- only the trailing UUID is looked up,
+        so a stale slug (e.g. the product was renamed after the link was
+        shared) must not break the link."""
+        body = _signup(client, "+917001000024")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "slugshop3"}, headers=headers)
+        p = client.post("/api/products", json={"title": "Toy Gun", "price": 199}, headers=headers).json()
+        r = client.get(f"/api/shop/slugshop3/p/completely-different-words-{p['id']}")
+        assert r.status_code == 200, r.text
+
+    def test_canonical_url_always_uses_correct_current_slug(self, client):
+        body = _signup(client, "+917001000025")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "slugshop4"}, headers=headers)
+        p = client.post("/api/products", json={"title": "Toy Gun", "price": 199}, headers=headers).json()
+        # Request via the bare-UUID form; canonical should still be the slugged one.
+        r = client.get(f"/api/shop/slugshop4/p/{p['id']}")
+        assert f'rel="canonical" href="http://testserver/api/shop/slugshop4/p/toy-gun-{p["id"]}"' in r.text
+
+    def test_garbage_path_404s_not_crashes(self, client):
+        body = _signup(client, "+917001000026")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "slugshop5"}, headers=headers)
+        r = client.get("/api/shop/slugshop5/p/not-a-real-id-at-all")
+        assert r.status_code == 404
