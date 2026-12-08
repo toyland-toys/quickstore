@@ -6,22 +6,38 @@
 {% if shared_product %}
 <!-- Per-product share page: WhatsApp/Facebook/etc. read these tags straight
      from this URL's HTML, not from the JS app underneath, so they need to
-     reflect this one product rather than the shop in general. -->
+     reflect this one product rather than the shop in general. og:image must
+     be a fully-qualified URL per the OG spec -- og_image below is already
+     made absolute server-side (see _absolute_url in server.py), since a
+     relative path here is silently dropped (shows as a bare link, no card). -->
 <title>{{ shared_product.title }} - {{ shop.title or seller.handle }}</title>
-<meta name="description" content="{{ shared_product.title }} - ₹{{ '{:,.0f}'.format(shared_product.price) }}" />
+<meta name="description" content="{{ (shared_product.description or shared_product.title) ~ ' - ₹' ~ '{:,.0f}'.format(shared_product.price) }}" />
+<meta property="og:site_name" content="{{ shop.title or seller.handle }}" />
 <meta property="og:title" content="{{ shared_product.title }}" />
-<meta property="og:description" content="₹{{ '{:,.0f}'.format(shared_product.price) }} · {{ shop.title or seller.handle }}" />
+<meta property="og:description" content="{{ (shared_product.description[:160] ~ '…') if shared_product.description and shared_product.description|length > 160 else (shared_product.description or ('₹' ~ '{:,.0f}'.format(shared_product.price) ~ ' · ' ~ (shop.title or seller.handle))) }}" />
 <meta property="og:type" content="product" />
 <meta property="og:url" content="{{ canonical_url }}" />
-{% if shared_product.image_urls and shared_product.image_urls[0] %}<meta property="og:image" content="{{ shared_product.image_urls[0] }}" />{% elif shop.banner_url %}<meta property="og:image" content="{{ shop.banner_url }}" />{% endif %}
+{% if og_image %}
+<meta property="og:image" content="{{ og_image }}" />
+<meta property="og:image:secure_url" content="{{ og_image }}" />
+<meta property="og:image:alt" content="{{ shared_product.title }}" />
+{% endif %}
+<meta property="product:price:amount" content="{{ '%.2f'|format(shared_product.price) }}" />
+<meta property="product:price:currency" content="{{ shop.currency or 'INR' }}" />
+<meta property="product:availability" content="{{ 'in stock' if shared_product.status == 'Available' else 'out of stock' }}" />
+<script type="application/ld+json">{{ product_json_ld|tojson }}</script>
 {% else %}
 <title>{{ shop.title or seller.handle }}</title>
 <meta name="description" content="{{ shop.tagline or 'Wholesale catalog from ' + seller.handle }}" />
+<meta property="og:site_name" content="{{ shop.title or seller.handle }}" />
 <meta property="og:title" content="{{ shop.title or seller.handle }}" />
 <meta property="og:description" content="{{ shop.tagline or 'Wholesale catalog' }}" />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="{{ canonical_url }}" />
-{% if shop.banner_url %}<meta property="og:image" content="{{ shop.banner_url }}" />{% endif %}
+{% if og_image %}
+<meta property="og:image" content="{{ og_image }}" />
+<meta property="og:image:secure_url" content="{{ og_image }}" />
+{% endif %}
 {% endif %}
 <meta name="twitter:card" content="summary_large_image" />
 <style>
@@ -84,9 +100,9 @@ button.chip-stat{color:#fff;font:inherit;cursor:pointer}
 .card .ph{aspect-ratio:1/1;background:var(--soft);display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px;position:relative}
 .card .ph img{width:100%;height:100%;object-fit:cover}
 .card .ph .count{position:absolute;bottom:8px;right:8px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;padding:2px 7px;border-radius:999px;font-weight:600}
-.card .ph .share-ic{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);color:#fff;border:0;width:26px;height:26px;border-radius:999px;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.card .body{padding:12px 14px 14px;flex:1;display:flex;flex-direction:column}
-.card h3{font-size:14px;margin:0 0 4px;font-weight:700;line-height:1.3;max-height:2.6em;overflow:hidden}
+.card .body{padding:12px 14px 14px;flex:1;display:flex;flex-direction:column;position:relative}
+.card .body .share-ic{position:absolute;top:10px;right:10px;background:var(--soft);color:var(--mute);border:1px solid var(--border);width:26px;height:26px;border-radius:999px;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:1}
+.card h3{font-size:14px;margin:0 0 4px;font-weight:700;line-height:1.3;max-height:2.6em;overflow:hidden;padding-right:28px}
 .price{color:var(--brand);font-weight:800;font-size:16px}
 .moq{color:var(--mute);font-size:12px;margin-bottom:8px}
 .status{align-self:flex-start;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:999px;margin-bottom:8px}
@@ -214,6 +230,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
 }
 </style>
 </head>
+{% macro share_icon(size=15) %}<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>{% endmacro %}
 <body data-handle="{{ seller.handle }}">
 
 <header class="banner">
@@ -224,7 +241,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
       <span class="chip-stat">📦 {{ products|length }} products</span>
       {% if shop.whatsapp_number %}<a class="chip-stat" href="https://wa.me/{{ shop.whatsapp_number|replace('+','')|replace(' ','') }}" target="_blank" rel="noopener">💬 WhatsApp</a>{% endif %}
       {% if shop.maps_url %}<a class="chip-stat" href="{{ shop.maps_url }}" target="_blank" rel="noopener">📍 Directions</a>{% endif %}
-      <button class="chip-stat" id="share-catalog-btn" type="button" data-testid="share-catalog-btn">📤 Share</button>
+      <button class="chip-stat" id="share-catalog-btn" type="button" data-testid="share-catalog-btn">{{ share_icon(13) }} Share</button>
     </div>
   </div>
 </header>
@@ -256,9 +273,9 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
       <div class="ph">
         {% if p.image_urls and p.image_urls[0] %}<img loading="lazy" src="{{ p.image_urls[0] }}" alt="{{ p.title|e }}" />{% else %}<span>No image</span>{% endif %}
         {% if p.image_urls and p.image_urls|length > 1 %}<span class="count">+{{ p.image_urls|length - 1 }}</span>{% endif %}
-        <button class="share-ic" data-act="share" data-id="{{ p.id }}" type="button" aria-label="Share this product">📤</button>
       </div>
       <div class="body">
+        <button class="share-ic" data-act="share" data-id="{{ p.id }}" type="button" aria-label="Share this product">{{ share_icon() }}</button>
         <span class="status s-{{ p.status.split(' ')[0] }}">{{ p.status }}</span>
         <h3>{{ p.title }}</h3>
         <div class="price">₹{{ '{:,.0f}'.format(p.price) }}</div>
@@ -330,7 +347,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
   <div class="pdp-head">
     <button id="pdp-close" aria-label="Back" type="button">←</button>
     <strong id="pdp-headtitle"></strong>
-    <button id="pdp-share" aria-label="Share" type="button" style="background:transparent;border:0;font-size:18px;cursor:pointer;color:inherit">📤</button>
+    <button id="pdp-share" aria-label="Share" type="button" style="background:transparent;border:0;cursor:pointer;color:inherit;display:flex;align-items:center">{{ share_icon(19) }}</button>
   </div>
   <div class="pdp-body">
     <div class="carousel">

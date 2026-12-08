@@ -194,6 +194,54 @@ class TestSharePages:
         assert r.status_code == 200
         assert "share-catalog-btn" in r.text
         assert "share-ic" in r.text
+        assert "<svg" in r.text  # icon is an inline SVG, not an emoji
+
+    def test_share_icon_lives_inside_body_not_over_image(self, client):
+        body = _signup(client, "+917001000019")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "shareme5"}, headers=headers)
+        client.post("/api/products", json={"title": "X", "price": 1}, headers=headers)
+        r = client.get("/api/shop/shareme5")
+        html = r.text
+        ph_idx = html.index('<div class="ph">')
+        body_idx = html.index('<div class="body">')
+        share_idx = html.index('class="share-ic"')
+        assert ph_idx < body_idx < share_idx
+
+    def test_og_image_is_absolute_even_without_backend_public_url(self, client):
+        """Regression test: og:image must be a fully-qualified URL per the OG
+        spec, or WhatsApp/Facebook silently drop it and show a bare link with
+        no preview -- the exact bug reported. BACKEND_PUBLIC_URL is unset in
+        tests, so build_public_url() emits a root-relative path; the share
+        page must still turn it into an absolute URL using the request's own
+        origin (see _absolute_url in server.py)."""
+        body = _signup(client, "+917001000020")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "abshop"}, headers=headers)
+        p = client.post("/api/products", json={
+            "title": "Lamp", "price": 899, "image_urls": ["/api/images?key=sellers/x/lamp.jpg"],
+        }, headers=headers).json()
+        r = client.get(f"/api/shop/abshop/p/{p['id']}")
+        assert r.status_code == 200
+        og_image_line = next(line for line in r.text.splitlines() if 'property="og:image"' in line)
+        assert 'content="http' in og_image_line, f"og:image is not absolute: {og_image_line}"
+
+    def test_product_share_page_has_full_seo_metadata(self, client):
+        body = _signup(client, "+917001000021")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "seoshop"}, headers=headers)
+        p = client.post("/api/products", json={
+            "title": "Fancy Lamp", "price": 899, "description": "A lovely handmade lamp.",
+            "image_urls": ["/api/images?key=sellers/x/lamp.jpg"],
+        }, headers=headers).json()
+        r = client.get(f"/api/shop/seoshop/p/{p['id']}")
+        html = r.text
+        assert 'product:price:amount" content="899.00"' in html
+        assert 'product:price:currency" content="INR"' in html
+        assert 'product:availability" content="in stock"' in html
+        assert 'application/ld+json' in html
+        assert '"@type": "Product"' in html
+        assert '"price": "899.00"' in html
 
     def test_product_share_page_has_product_specific_og_tags(self, client):
         body = _signup(client, "+917001000016")

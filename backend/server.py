@@ -827,6 +827,45 @@ def _storefront_open(user: Dict[str, Any]) -> bool:
     (active plan/trial) and not suspended by an admin -- either one closes it."""
     return not user.get("is_suspended") and entitlement.is_active(user)
 
+def _absolute_url(request: Request, url: Optional[str]) -> Optional[str]:
+    """og:image (and friends) must be a fully-qualified URL per the Open Graph
+    spec -- a root-relative path like /api/images?key=... is invalid there,
+    and WhatsApp/Facebook silently drop the image (and the whole rich
+    preview) rather than erroring, which just looks like "it shares as a
+    bare link". build_public_url() emits a relative path whenever
+    BACKEND_PUBLIC_URL isn't set, so this patches it back to absolute using
+    this request's own origin."""
+    if not url:
+        return None
+    if url.startswith("http://") or url.startswith("https://"):
+        return url
+    return str(request.base_url).rstrip("/") + url
+
+def _product_json_ld(product: Dict[str, Any], shop: Dict[str, Any], url: str, image_url: Optional[str]) -> Dict[str, Any]:
+    """schema.org Product structured data -- this is what search engines
+    actually use for rich results (price, image, availability in search),
+    separate from the Open Graph tags above which are for link-preview cards."""
+    data: Dict[str, Any] = {
+        "@context": "https://schema.org/",
+        "@type": "Product",
+        "name": product["title"],
+        "description": product.get("description") or product["title"],
+        "url": url,
+        "offers": {
+            "@type": "Offer",
+            "url": url,
+            "priceCurrency": shop.get("currency") or "INR",
+            "price": f"{product['price']:.2f}",
+            "availability": (
+                "https://schema.org/InStock" if product.get("status") == "Available"
+                else "https://schema.org/OutOfStock"
+            ),
+        },
+    }
+    if image_url:
+        data["image"] = [image_url]
+    return data
+
 async def _load_storefront(handle: str):
     """Shared by the normal storefront page and the per-product share page
     below -- same seller/entitlement/product-list logic, just a different
@@ -864,6 +903,8 @@ async def shop_html(handle: str, request: Request):
         "products": products,
         "canonical_url": str(request.url),
         "shared_product": None,
+        "og_image": _absolute_url(request, shop.get("banner_url") or shop.get("logo_url")),
+        "product_json_ld": None,
     })
 
 @api.get("/shop/{handle}/p/{product_id}", response_class=HTMLResponse)
@@ -886,14 +927,19 @@ async def shop_product_share(handle: str, product_id: str, request: Request):
     shared_product = next((p for p in products if p["id"] == product_id), None)
     if not shared_product:
         return HTMLResponse("<h1>Product not found</h1>", status_code=404)
+    canonical_url = str(request.url)
+    og_image = _absolute_url(request, (shared_product.get("image_urls") or [None])[0]) \
+        or _absolute_url(request, shop.get("banner_url") or shop.get("logo_url"))
     return templates.TemplateResponse("storefront.html", {
         "request": request,
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
         "shop": shop,
         "groups": groups,
         "products": products,
-        "canonical_url": str(request.url),
+        "canonical_url": canonical_url,
         "shared_product": shared_product,
+        "og_image": og_image,
+        "product_json_ld": _product_json_ld(shared_product, shop, canonical_url, og_image),
     })
 
 @api.get("/storefront/{handle}")
