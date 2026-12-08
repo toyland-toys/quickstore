@@ -183,3 +183,53 @@ class TestTeamAccess:
     def test_unknown_token_rejected(self, client):
         r = client.post("/api/team/redeem", json={"token": "bogus-token"})
         assert r.status_code == 404
+
+
+class TestSharePages:
+    def test_storefront_page_has_share_ui(self, client):
+        body = _signup(client, "+917001000015")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "shareme"}, headers=headers)
+        r = client.get("/api/shop/shareme")
+        assert r.status_code == 200
+        assert "share-catalog-btn" in r.text
+        assert "share-ic" in r.text
+
+    def test_product_share_page_has_product_specific_og_tags(self, client):
+        body = _signup(client, "+917001000016")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "shareme2"}, headers=headers)
+        p = client.post("/api/products", json={"title": "Wooden Train", "price": 350}, headers=headers).json()
+
+        r = client.get(f"/api/shop/shareme2/p/{p['id']}")
+        assert r.status_code == 200, r.text
+        assert "Wooden Train - " in r.text
+        assert f'const INITIAL_PRODUCT_ID = "{p["id"]}";' in r.text
+        assert 'og:title" content="Wooden Train"' in r.text
+
+    def test_product_share_page_404s_for_unknown_product(self, client):
+        body = _signup(client, "+917001000017")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "shareme3"}, headers=headers)
+        r = client.get("/api/shop/shareme3/p/does-not-exist")
+        assert r.status_code == 404
+
+    def test_product_share_page_404s_for_unknown_shop(self, client):
+        r = client.get("/api/shop/no-such-shop/p/whatever")
+        assert r.status_code == 404
+
+    def test_product_share_page_respects_storefront_shutoff(self, client):
+        import asyncio
+        from datetime import datetime, timedelta, timezone
+        body = _signup(client, "+917001000018")
+        headers = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "shareme4"}, headers=headers)
+        p = client.post("/api/products", json={"title": "X", "price": 1}, headers=headers).json()
+        asyncio.get_event_loop().run_until_complete(
+            server.db.users.update_one(
+                {"mobile_number": "+917001000018"},
+                {"$set": {"subscription.period_end": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}},
+            )
+        )
+        r = client.get(f"/api/shop/shareme4/p/{p['id']}")
+        assert r.status_code == 503

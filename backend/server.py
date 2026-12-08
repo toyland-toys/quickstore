@@ -827,29 +827,73 @@ def _storefront_open(user: Dict[str, Any]) -> bool:
     (active plan/trial) and not suspended by an admin -- either one closes it."""
     return not user.get("is_suspended") and entitlement.is_active(user)
 
-@api.get("/shop/{handle}", response_class=HTMLResponse)
-async def shop_html(handle: str, request: Request):
+async def _load_storefront(handle: str):
+    """Shared by the normal storefront page and the per-product share page
+    below -- same seller/entitlement/product-list logic, just a different
+    template context on top."""
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0, "pin_hash": 0})
     if not user:
-        return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
+        return None, None, None
     if not _storefront_open(user):
-        return HTMLResponse(
-            "<h1>This store is temporarily unavailable</h1>"
-            "<p>Its seller needs to renew their plan before it can reopen.</p>",
-            status_code=503,
-        )
+        return user, None, None
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
     products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
     shop = sign_shop(dict(user.get("shop", {})))
     if shop.get("hide_out_of_stock"):
         products = [p for p in products if p.get("status") != "Out of stock"]
+    products = [sign_product(p, user.get("metal_rates")) for p in products]
+    return user, shop, (groups, products)
+
+@api.get("/shop/{handle}", response_class=HTMLResponse)
+async def shop_html(handle: str, request: Request):
+    user, shop, rest = await _load_storefront(handle)
+    if not user:
+        return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
+    if not rest:
+        return HTMLResponse(
+            "<h1>This store is temporarily unavailable</h1>"
+            "<p>Its seller needs to renew their plan before it can reopen.</p>",
+            status_code=503,
+        )
+    groups, products = rest
     return templates.TemplateResponse("storefront.html", {
         "request": request,
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
         "shop": shop,
         "groups": groups,
-        "products": [sign_product(p, user.get("metal_rates")) for p in products],
+        "products": products,
         "canonical_url": str(request.url),
+        "shared_product": None,
+    })
+
+@api.get("/shop/{handle}/p/{product_id}", response_class=HTMLResponse)
+async def shop_product_share(handle: str, product_id: str, request: Request):
+    """A dedicated, crawlable URL for sharing one product -- WhatsApp/Facebook
+    read Open Graph tags from the URL itself (they don't run the page's JS),
+    so a product share needs its own page with that product's own title/image,
+    not just a query param on the main storefront page. Renders the same
+    catalog underneath and auto-opens this product's detail view on load."""
+    user, shop, rest = await _load_storefront(handle)
+    if not user:
+        return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
+    if not rest:
+        return HTMLResponse(
+            "<h1>This store is temporarily unavailable</h1>"
+            "<p>Its seller needs to renew their plan before it can reopen.</p>",
+            status_code=503,
+        )
+    groups, products = rest
+    shared_product = next((p for p in products if p["id"] == product_id), None)
+    if not shared_product:
+        return HTMLResponse("<h1>Product not found</h1>", status_code=404)
+    return templates.TemplateResponse("storefront.html", {
+        "request": request,
+        "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
+        "shop": shop,
+        "groups": groups,
+        "products": products,
+        "canonical_url": str(request.url),
+        "shared_product": shared_product,
     })
 
 @api.get("/storefront/{handle}")
