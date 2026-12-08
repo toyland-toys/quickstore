@@ -335,3 +335,33 @@ class TestSEOSlugs:
         client.post("/api/handles/claim", json={"handle": "slugshop5"}, headers=headers)
         r = client.get("/api/shop/slugshop5/p/not-a-real-id-at-all")
         assert r.status_code == 404
+
+
+class TestReservedHandles:
+    """A handle matching one of the app's own top-level route names (e.g.
+    "settings", "team-join") would be unreachable at its pretty /{handle}
+    URL -- nginx routes a bare single-segment path to the matching app
+    screen first, only falling back to the storefront lookup for anything
+    not on that list (see frontend/nginx.conf). A seller must never be able
+    to claim one of these in the first place."""
+
+    def test_check_handle_rejects_reserved_word(self, client):
+        r = client.get("/api/handles/check", params={"handle": "settings"})
+        assert r.json()["available"] is False
+
+    def test_check_handle_allows_real_handle(self, client):
+        r = client.get("/api/handles/check", params={"handle": "zeetoys"})
+        assert r.json()["available"] is True
+
+    def test_claim_handle_rejects_every_reserved_word(self, client):
+        body = _signup(client, "+917001000027")
+        headers = _auth(body["token"])
+        for reserved in server.RESERVED_HANDLES:
+            r = client.post("/api/handles/claim", json={"handle": reserved}, headers=headers)
+            assert r.status_code == 400, f"{reserved} should have been rejected"
+
+    def test_claim_handle_still_allows_normal_handle(self, client):
+        body = _signup(client, "+917001000028")
+        headers = _auth(body["token"])
+        r = client.post("/api/handles/claim", json={"handle": "realshopname"}, headers=headers)
+        assert r.status_code == 200, r.text

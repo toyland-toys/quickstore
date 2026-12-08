@@ -236,6 +236,19 @@ class PinVerify(BaseModel):
 class HandleClaim(BaseModel):
     handle: str
 
+# Every one of this app's own top-level single-segment routes (app/*.tsx and
+# app/(tabs)/*.tsx) -- a seller handle matching one of these would be
+# unreachable at its pretty /{handle} URL, since the frontend's nginx config
+# routes a bare single-segment path to one of these screens first and only
+# falls back to the seller-storefront lookup for anything not on this list.
+# Kept in sync with frontend/nginx.conf's own copy of this same list by hand.
+RESERVED_HANDLES = {
+    "admin", "admin-sellers", "admin-settings", "basic-details", "change-pin",
+    "groups", "metal-rates", "pin-lock", "plans-billing", "settings",
+    "storefront-preview", "team-access", "team-join", "visitors",
+    "catalog", "orders", "store",
+}
+
 class ShopCustomization(BaseModel):
     title: Optional[str] = None
     tagline: Optional[str] = None
@@ -460,6 +473,8 @@ async def check_handle(handle: str):
     h = handle.strip().lower()
     if not re.match(r"^[a-z0-9][a-z0-9_-]{2,29}$", h):
         return {"available": False, "reason": "Use 3-30 chars: lowercase letters, digits, _ or -"}
+    if h in RESERVED_HANDLES:
+        return {"available": False, "reason": "This handle is reserved"}
     exists = await db.users.find_one({"handle": h}, {"_id": 0, "id": 1})
     return {"available": not exists, "handle": h}
 
@@ -468,6 +483,8 @@ async def claim_handle(body: HandleClaim, user=Depends(current_user)):
     h = body.handle.strip().lower()
     if not re.match(r"^[a-z0-9][a-z0-9_-]{2,29}$", h):
         raise HTTPException(400, "Invalid handle")
+    if h in RESERVED_HANDLES:
+        raise HTTPException(400, "This handle is reserved")
     exists = await db.users.find_one({"handle": h, "id": {"$ne": user["id"]}}, {"_id": 0})
     if exists:
         raise HTTPException(409, "Handle taken")
