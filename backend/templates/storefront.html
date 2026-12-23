@@ -193,6 +193,9 @@ body.pdp-open .pdp{transform:translateY(0)}
 .pdp-info h2{margin:0 0 6px;font-size:22px;font-weight:800}
 .pdp-info .price{font-size:24px}
 .pdp-info .desc{color:var(--ink);white-space:pre-wrap;margin-top:14px;line-height:1.55;font-size:14.5px}
+.pdp-info .attrs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.pdp-info .attrs .attr-chip{background:var(--soft);border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--ink)}
+.pdp-info .attrs .attr-chip b{font-weight:700}
 .pdp-cta{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:14px 18px calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;align-items:center}
 .pdp-cta .qty{margin:0;flex:1;justify-content:space-between}
 .pdp-cta .add{flex:1;margin:0;padding:13px}
@@ -363,6 +366,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
       <h2 id="pdp-title"></h2>
       <div class="price" id="pdp-price"></div>
       <div class="moq" id="pdp-moq" style="margin-top:4px"></div>
+      <div class="attrs" id="pdp-attrs"></div>
       <div class="desc" id="pdp-desc"></div>
     </div>
   </div>
@@ -603,6 +607,20 @@ function openPdp(id){
   document.getElementById('pdp-title').textContent = p.title;
   document.getElementById('pdp-price').textContent = '₹' + p.price.toLocaleString();
   document.getElementById('pdp-moq').textContent = 'Minimum order quantity: ' + p.min_quantity;
+  // Built as DOM nodes rather than an innerHTML string -- a.value is seller-
+  // entered text (e.g. a free-text "color" field) and must never be treated
+  // as HTML.
+  const attrsEl = document.getElementById('pdp-attrs');
+  attrsEl.innerHTML = '';
+  (p.attribute_display || []).forEach(a => {
+    const chip = document.createElement('span');
+    chip.className = 'attr-chip';
+    const b = document.createElement('b');
+    b.textContent = a.label + ': ';
+    chip.appendChild(b);
+    chip.appendChild(document.createTextNode(a.value));
+    attrsEl.appendChild(chip);
+  });
   document.getElementById('pdp-desc').textContent = p.description || '';
   const st = document.getElementById('pdp-status');
   const k = p.status.split(' ')[0];

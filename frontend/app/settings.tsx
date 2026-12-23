@@ -48,6 +48,16 @@ export default function Settings() {
         </Pressable>
 
         <View style={{ height: 12 }} />
+        <Pressable testID="settings-product-types-btn" onPress={() => router.push('/product-types')} style={styles.card}>
+          <Ionicons name="pricetags-outline" size={22} color={theme.color.brand} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.cardTitle}>Product Types</Text>
+            <Text style={styles.cardSub}>Choose which categories (Clothing, Jewellery, ...) you sell</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+        </Pressable>
+
+        <View style={{ height: 12 }} />
         <Pressable testID="settings-team-access-btn" onPress={() => router.push('/team-access')} style={styles.card}>
           <Ionicons name="people-outline" size={22} color={theme.color.brand} />
           <View style={{ flex: 1, marginLeft: 12 }}>

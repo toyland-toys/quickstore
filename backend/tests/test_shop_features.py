@@ -29,6 +29,11 @@ def _auth(token):
     return {"Authorization": f"Bearer {token}"}
 
 
+def _enable_types(client, headers, types):
+    r = client.put("/api/me/product-types", json={"enabled_types": types}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
 class TestMetalRates:
     def test_default_rates_are_zero(self, client):
         body = _signup(client, "+917001000001")
@@ -62,6 +67,7 @@ class TestJewelleryPricing:
     def test_jewellery_product_price_computed_from_rate(self, client):
         body = _signup(client, "+917001000005")
         headers = _auth(body["token"])
+        _enable_types(client, headers, ["jewellery"])
         client.put("/api/me/metal-rates", json={"gold_per_gram": 6000}, headers=headers)
         r = client.post("/api/products", json={
             "title": "Gold ring", "product_type": "jewellery", "metal_type": "gold",
@@ -74,6 +80,7 @@ class TestJewelleryPricing:
     def test_price_updates_live_when_rate_changes(self, client):
         body = _signup(client, "+917001000006")
         headers = _auth(body["token"])
+        _enable_types(client, headers, ["jewellery"])
         client.put("/api/me/metal-rates", json={"silver_per_gram": 80}, headers=headers)
         created = client.post("/api/products", json={
             "title": "Silver chain", "product_type": "jewellery", "metal_type": "silver",
@@ -96,6 +103,7 @@ class TestJewelleryPricing:
         body = _signup(client, "+917001000008")
         headers = _auth(body["token"])
         client.post("/api/handles/claim", json={"handle": "jewelshop"}, headers=headers)
+        _enable_types(client, headers, ["jewellery"])
         client.put("/api/me/metal-rates", json={"gold_per_gram": 6000}, headers=headers)
         client.post("/api/products", json={
             "title": "Gold ring", "product_type": "jewellery", "metal_type": "gold",
@@ -365,3 +373,91 @@ class TestReservedHandles:
         headers = _auth(body["token"])
         r = client.post("/api/handles/claim", json={"handle": "realshopname"}, headers=headers)
         assert r.status_code == 200, r.text
+
+
+class TestProductTypes:
+    def test_new_account_has_only_default_enabled(self, client):
+        body = _signup(client, "+917001000029")
+        headers = _auth(body["token"])
+        assert client.get("/api/me", headers=headers).json()["enabled_product_types"] == ["default"]
+
+    def test_creating_a_non_enabled_type_is_rejected(self, client):
+        body = _signup(client, "+917001000030")
+        headers = _auth(body["token"])
+        r = client.post("/api/products", json={"title": "Shirt", "price": 500, "product_type": "clothing"}, headers=headers)
+        assert r.status_code == 400
+
+    def test_enabling_a_type_allows_creating_it(self, client):
+        body = _signup(client, "+917001000031")
+        headers = _auth(body["token"])
+        _enable_types(client, headers, ["clothing"])
+        r = client.post("/api/products", json={
+            "title": "Shirt", "price": 500, "product_type": "clothing",
+            "attributes": {"size": "M", "color": "Blue"},
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["attributes"] == {"size": "M", "color": "Blue"}
+
+    def test_unknown_attribute_keys_are_dropped(self, client):
+        body = _signup(client, "+917001000032")
+        headers = _auth(body["token"])
+        _enable_types(client, headers, ["clothing"])
+        r = client.post("/api/products", json={
+            "title": "Shirt", "price": 500, "product_type": "clothing",
+            "attributes": {"size": "M", "not_a_real_field": "hack"},
+        }, headers=headers)
+        assert r.json()["attributes"] == {"size": "M"}
+
+    def test_attribute_display_uses_registry_labels_in_field_order(self, client):
+        body = _signup(client, "+917001000033")
+        headers = _auth(body["token"])
+        _enable_types(client, headers, ["clothing"])
+        r = client.post("/api/products", json={
+            "title": "Shirt", "price": 500, "product_type": "clothing",
+            "attributes": {"color": "Blue", "size": "M"},  # deliberately out of registry order
+        }, headers=headers)
+        assert r.json()["attribute_display"] == [
+            {"label": "Size", "value": "M"},
+            {"label": "Color", "value": "Blue"},
+        ]
+
+    def test_enabling_unknown_type_rejected(self, client):
+        body = _signup(client, "+917001000034")
+        headers = _auth(body["token"])
+        r = client.put("/api/me/product-types", json={"enabled_types": ["not_a_real_category"]}, headers=headers)
+        assert r.status_code == 400
+
+    def test_cannot_change_an_existing_product_to_a_non_enabled_type(self, client):
+        """Grandfathering only protects a product's own existing type --
+        switching it to some other type that's still not enabled must still
+        be rejected."""
+        body = _signup(client, "+917001000035")
+        headers = _auth(body["token"])
+        _enable_types(client, headers, ["clothing"])
+        p = client.post("/api/products", json={"title": "Shirt", "price": 500, "product_type": "clothing"}, headers=headers).json()
+        r = client.put(f"/api/products/{p['id']}", json={"title": "Shirt", "price": 500, "product_type": "footwear"}, headers=headers)
+        assert r.status_code == 400
+
+    def test_editing_a_products_own_existing_type_works_even_if_no_longer_enabled(self, client):
+        """A product created under a type that was enabled at the time must
+        stay editable even after the seller disables that type in Settings
+        -- otherwise disabling a category would strand existing products."""
+        body = _signup(client, "+917001000036")
+        headers = _auth(body["token"])
+        _enable_types(client, headers, ["clothing"])
+        p = client.post("/api/products", json={"title": "Shirt", "price": 500, "product_type": "clothing"}, headers=headers).json()
+
+        _enable_types(client, headers, [])  # seller turns clothing back off
+        r = client.put(f"/api/products/{p['id']}", json={
+            "title": "Shirt v2", "price": 550, "product_type": "clothing",
+        }, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["title"] == "Shirt v2"
+
+    def test_catalogue_endpoint_lists_every_category(self, client):
+        r = client.get("/api/product-types")
+        assert r.status_code == 200
+        body = r.json()
+        for key in ("default", "jewellery", "clothing", "footwear", "electronics",
+                    "toys_games", "beauty_care", "groceries_food", "home_furniture", "books_stationery"):
+            assert key in body, key

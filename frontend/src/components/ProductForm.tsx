@@ -13,6 +13,9 @@ import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 
 type Props = { mode: 'new' | 'edit' };
 
+type TypeField = { key: string; label: string; kind: 'select' | 'text' | 'number'; options?: string[] };
+type Catalogue = Record<string, { name: string; variants: TypeField[]; specs: TypeField[] }>;
+
 export function ProductForm({ mode }: Props) {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -26,9 +29,16 @@ export function ProductForm({ mode }: Props) {
   const [groupId, setGroupId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [loading, setLoading] = useState(mode === 'edit');
+  const [loading, setLoading] = useState(true);
 
-  const [productType, setProductType] = useState<'default' | 'jewellery'>('default');
+  const [enabledTypes, setEnabledTypes] = useState<string[]>(['default']);
+  const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
+  const [productType, setProductType] = useState('default');
+  const [attributes, setAttributes] = useState<Record<string, string>>({});
+
+  // Jewellery keeps its own dedicated fields (pre-dates the generic
+  // category system, and has its own price computation) -- everything else
+  // goes through the generic `attributes` map built from the catalogue.
   const [metalType, setMetalType] = useState<'gold' | 'silver'>('gold');
   const [grossWeight, setGrossWeight] = useState('');
   const [netWeight, setNetWeight] = useState('');
@@ -38,9 +48,11 @@ export function ProductForm({ mode }: Props) {
 
   useEffect(() => {
     (async () => {
-      const [g, me]: any = await Promise.all([api('/groups'), api('/me')]);
+      const [g, me, cat]: any = await Promise.all([api('/groups'), api('/me'), api('/product-types', { auth: false })]);
       setGroups(g);
       setMetalRates(me.metal_rates);
+      setEnabledTypes(me.enabled_product_types || ['default']);
+      setCatalogue(cat);
       if (mode === 'edit' && id) {
         try {
           const p: any = await api(`/products/${id}`);
@@ -53,7 +65,12 @@ export function ProductForm({ mode }: Props) {
           setNetWeight(p.net_weight != null ? String(p.net_weight) : '');
           setMakingCharges(p.making_charges != null ? String(p.making_charges) : '');
           setStoneCharges(p.stone_charges != null ? String(p.stone_charges) : '');
+          setAttributes(
+            Object.fromEntries(Object.entries(p.attributes || {}).map(([k, v]) => [k, String(v)]))
+          );
         } finally { setLoading(false); }
+      } else {
+        setLoading(false);
       }
     })();
   }, [id, mode]);
@@ -63,6 +80,8 @@ export function ProductForm({ mode }: Props) {
   const computedPrice = isJewellery
     ? (parseFloat(netWeight) || 0) * currentRate + (parseFloat(makingCharges) || 0) + (parseFloat(stoneCharges) || 0)
     : null;
+  const typeFields: TypeField[] = catalogue?.[productType] ? [...catalogue[productType].variants, ...catalogue[productType].specs] : [];
+  const setAttr = (key: string, value: string) => setAttributes(curr => ({ ...curr, [key]: value }));
 
   const pickImage = async () => {
     if (images.length >= 5) { notify('Limit', 'Up to 5 images allowed'); return; }
@@ -81,7 +100,10 @@ export function ProductForm({ mode }: Props) {
       notify('Missing info', 'Please fill title and a valid MOQ');
       return;
     }
-    let body: any = { title: title.trim(), description: desc, min_quantity: m, status, group_id: groupId, image_urls: images, product_type: productType };
+    let body: any = {
+      title: title.trim(), description: desc, min_quantity: m, status, group_id: groupId,
+      image_urls: images, product_type: productType, attributes,
+    };
     if (isJewellery) {
       const net = parseFloat(netWeight);
       if (isNaN(net) || net <= 0) { notify('Missing info', 'Enter a valid net weight for this jewellery item'); return; }
@@ -148,14 +170,18 @@ export function ProductForm({ mode }: Props) {
           <FormField testID="form-title" label="Title" value={title} onChangeText={setTitle} placeholder="Wooden tractor" />
           <FormField testID="form-desc" label="Description" value={desc} onChangeText={setDesc} placeholder="Hand-crafted, eco-paint" multiline numberOfLines={3} style={{ height: 90, paddingTop: 12 }} />
 
-          <Text style={styles.label}>Product type</Text>
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 18 }}>
-            {(['default', 'jewellery'] as const).map(t => (
-              <Pressable key={t} testID={`product-type-${t}`} onPress={() => setProductType(t)} style={[styles.statusChip, { backgroundColor: productType === t ? theme.color.brand : theme.color.surfaceSecondary, borderColor: productType === t ? theme.color.brand : theme.color.border }]}>
-                <Text style={{ color: productType === t ? theme.color.onBrand : theme.color.onSurface, fontSize: 12, fontWeight: '600', textTransform: 'capitalize' }}>{t}</Text>
-              </Pressable>
-            ))}
-          </View>
+          {enabledTypes.length > 1 && (
+            <>
+              <Text style={styles.label}>Product type</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>
+                {enabledTypes.map(t => (
+                  <Pressable key={t} testID={`product-type-${t}`} onPress={() => setProductType(t)} style={[styles.statusChip, { backgroundColor: productType === t ? theme.color.brand : theme.color.surfaceSecondary, borderColor: productType === t ? theme.color.brand : theme.color.border }]}>
+                    <Text style={{ color: productType === t ? theme.color.onBrand : theme.color.onSurface, fontSize: 12, fontWeight: '600' }}>{catalogue?.[t]?.name || t}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          )}
 
           {isJewellery ? (
             <>
@@ -190,6 +216,44 @@ export function ProductForm({ mode }: Props) {
               <View style={{ flex: 1 }}><FormField testID="form-moq" label="Min Quantity" value={moq} onChangeText={setMoq} keyboardType="numeric" placeholder="1" /></View>
             </View>
           )}
+
+          {/* Generic category fields -- jewellery's own variants (purity, metal
+              color, ring size) render here too, in addition to its dedicated
+              weight/charges fields above; everything else (clothing, footwear,
+              ...) is entirely defined by this loop. */}
+          {typeFields.map(field => (
+            <View key={field.key} style={{ marginBottom: field.kind === 'select' ? 14 : 0 }}>
+              {field.kind === 'select' ? (
+                <>
+                  <Text style={styles.label}>{field.label}</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+                    {(field.options || []).map(opt => {
+                      const active = attributes[field.key] === opt;
+                      return (
+                        <Pressable
+                          key={opt}
+                          testID={`attr-${field.key}-${opt}`}
+                          onPress={() => setAttr(field.key, opt)}
+                          style={[styles.statusChip, { backgroundColor: active ? theme.color.brand : theme.color.surfaceSecondary, borderColor: active ? theme.color.brand : theme.color.border }]}
+                        >
+                          <Text style={{ color: active ? theme.color.onBrand : theme.color.onSurface, fontSize: 12, fontWeight: '600' }}>{opt}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : (
+                <FormField
+                  testID={`attr-${field.key}`}
+                  label={field.label}
+                  value={attributes[field.key] || ''}
+                  onChangeText={(v) => setAttr(field.key, v)}
+                  keyboardType={field.kind === 'number' ? 'numeric' : 'default'}
+                />
+              )}
+            </View>
+          ))}
+          {typeFields.length > 0 ? <View style={{ height: 14 }} /> : null}
 
           <Text style={styles.label}>Stock status</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>

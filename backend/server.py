@@ -22,6 +22,7 @@ import config
 import storage as storage_mod
 import plans
 import entitlement
+import product_types
 import apple_iap
 import google_play
 
@@ -117,6 +118,10 @@ def sign_product(p: Dict[str, Any], metal_rates: Optional[Dict[str, Any]] = None
         p["image_urls"] = [_proxy_url_for(u) for u in p["image_urls"]]
     if isinstance(p, dict) and p.get("product_type") == "jewellery":
         p["price"] = compute_jewellery_price(p, metal_rates or {})
+    if isinstance(p, dict):
+        p["attribute_display"] = product_types.display_attributes(
+            p.get("product_type") or "default", p.get("attributes")
+        )
     return p
 
 def sign_order(o: Dict[str, Any]) -> Dict[str, Any]:
@@ -244,7 +249,7 @@ class HandleClaim(BaseModel):
 # Kept in sync with frontend/nginx.conf's own copy of this same list by hand.
 RESERVED_HANDLES = {
     "admin", "admin-sellers", "admin-settings", "basic-details", "change-pin",
-    "groups", "metal-rates", "pin-lock", "plans-billing", "settings",
+    "groups", "metal-rates", "pin-lock", "plans-billing", "product-types", "settings",
     "storefront-preview", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
 }
@@ -297,15 +302,22 @@ class ProductIn(BaseModel):
     status: str = "Available"  # Available, Limited stock, Will be available shortly, Out of stock
     group_id: Optional[str] = None
     image_urls: List[str] = []
-    # "default" (price is as entered) or "jewellery" (price is computed live from
-    # the seller's current metal rate -- see compute_jewellery_price). `price`
-    # above is ignored on input for jewellery products; it's always recomputed.
+    # "default", or one of product_types.ENABLABLE_TYPES the seller has
+    # turned on in Settings (see PUT /me/product-types). "jewellery" is the
+    # one category with its own price computation (price is ignored on
+    # input for it, always recomputed from the seller's current metal
+    # rate -- see compute_jewellery_price); every other category is priced
+    # normally via `price` above.
     product_type: str = "default"
     metal_type: Optional[str] = None  # 'gold' or 'silver', jewellery only
     gross_weight: Optional[float] = None  # grams, informational only (includes stones)
     net_weight: Optional[float] = None    # grams, drives the metal cost
     making_charges: Optional[float] = None
     stone_charges: Optional[float] = None
+    # Category-specific descriptive fields (size, color, fabric, warranty, ...)
+    # -- see product_types.py for what's valid per category. Anything not
+    # recognised for this product's category is silently dropped on save.
+    attributes: Dict[str, Any] = {}
 
 class OrderItemIn(BaseModel):
     product_id: str
@@ -502,6 +514,7 @@ async def me(user=Depends(current_user)):
         "shop": sign_shop(user.get("shop", {})),
         "subscription": entitlement.compute_status(user),
         "metal_rates": user.get("metal_rates") or {"gold_per_gram": 0, "silver_per_gram": 0},
+        "enabled_product_types": product_types.available_types_for(user.get("enabled_product_types")),
     }
 
 @api.put("/me/shop")
@@ -531,6 +544,25 @@ async def update_metal_rates(body: MetalRatesUpdate, user=Depends(current_user))
     rates["updated_at"] = now_iso()
     await db.users.update_one({"id": user["id"]}, {"$set": {"metal_rates": rates}})
     return rates
+
+@api.get("/product-types")
+async def list_product_types():
+    """The full catalogue -- every category and its field definitions, used
+    by the Settings -> Product Types screen to offer what can be turned on,
+    and by Add Product to build the right fields once a category is
+    selected. Static data, no auth needed."""
+    return product_types.catalogue()
+
+class ProductTypesUpdate(BaseModel):
+    enabled_types: List[str]
+
+@api.put("/me/product-types")
+async def update_product_types(body: ProductTypesUpdate, user=Depends(current_user)):
+    unknown = [t for t in body.enabled_types if t not in product_types.PRODUCT_TYPES or t == product_types.DEFAULT]
+    if unknown:
+        raise HTTPException(400, f"Unknown product type(s): {unknown}")
+    await db.users.update_one({"id": user["id"]}, {"$set": {"enabled_product_types": body.enabled_types}})
+    return {"enabled_product_types": product_types.available_types_for(body.enabled_types)}
 
 class SelfDeleteConfirm(BaseModel):
     confirm_mobile_number: str  # same cheap-guardrail pattern as the admin delete
@@ -631,6 +663,29 @@ async def list_products(user=Depends(current_user), group_id: Optional[str] = No
     rates = user.get("metal_rates") or {}
     return [sign_product(p, rates) for p in items]
 
+def _prepare_product_doc(body: ProductIn, user: Dict[str, Any], *, existing_type: Optional[str] = None) -> Dict[str, Any]:
+    """Shared by create/update: validates the product's category against
+    what this seller actually has enabled (Settings -> Product Types), and
+    drops any attribute key that isn't a recognised field for that
+    category -- never trust client-submitted attribute keys.
+
+    existing_type, when updating a product that already has this exact
+    category, skips the enabled-types check -- otherwise a seller with
+    products from before this feature existed (or before they'd gotten
+    around to re-enabling a category in Settings) would be locked out of
+    editing their own already-existing products."""
+    available = product_types.available_types_for(user.get("enabled_product_types"))
+    if body.product_type not in available and body.product_type != existing_type:
+        raise HTTPException(
+            400,
+            f"Product type {body.product_type!r} isn't enabled on this account. "
+            "Turn it on in Settings -> Product Types first.",
+        )
+    doc = body.dict()
+    doc["image_urls"] = normalize_image_urls(doc.get("image_urls") or [])
+    doc["attributes"] = product_types.filter_attributes(body.product_type, doc.get("attributes"))
+    return doc
+
 @api.post("/products")
 async def create_product(body: ProductIn, user=Depends(current_user)):
     status = entitlement.compute_status(user)
@@ -645,8 +700,7 @@ async def create_product(body: ProductIn, user=Depends(current_user)):
                 f"Your {status['plan_name']} plan allows up to {limit} products. "
                 "Upgrade from Plans & Billing to add more.",
             )
-    doc = body.dict()
-    doc["image_urls"] = normalize_image_urls(doc.get("image_urls") or [])
+    doc = _prepare_product_doc(body, user)
     doc.update({
         "id": gen_id(),
         "seller_id": user["id"],
@@ -666,8 +720,10 @@ async def get_product(pid: str, user=Depends(current_user)):
 
 @api.put("/products/{pid}")
 async def update_product(pid: str, body: ProductIn, user=Depends(current_user)):
-    update = body.dict()
-    update["image_urls"] = normalize_image_urls(update.get("image_urls") or [])
+    existing = await db.products.find_one({"id": pid, "seller_id": user["id"]}, {"_id": 0, "product_type": 1})
+    if not existing:
+        raise HTTPException(404, "Not found")
+    update = _prepare_product_doc(body, user, existing_type=existing.get("product_type"))
     update["updated_at"] = now_iso()
     res = await db.products.update_one({"id": pid, "seller_id": user["id"]}, {"$set": update})
     if res.matched_count == 0:
