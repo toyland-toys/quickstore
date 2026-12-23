@@ -232,7 +232,7 @@ class TestCoupons:
     def test_stripe_checkout_applies_coupon_discount(self, client, monkeypatch):
         import config
         import payments
-        monkeypatch.setattr(config, "STRIPE_CONFIGURED", True)
+        monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "sk_test_123")
         captured = {}
 
         def fake_create(**kwargs):
@@ -277,3 +277,72 @@ class TestCoupons:
 
         coupon = next(c for c in client.get("/api/admin/coupons", headers=_admin_headers()).json() if c["code"] == "WEBHOOK10")
         assert coupon["redeemed_count"] == 1
+
+
+class TestAdminPaymentSettings:
+    """Admin-configurable UPI VPA/QR and Stripe keys (see server.py's
+    _payment_settings helper and /admin/payment-settings routes) -- these
+    let an admin set up or change payment methods from the dashboard
+    without touching env vars or redeploying."""
+
+    def test_defaults_to_unconfigured(self, client, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPI_VPA", "")  # the fixture sets this; override back to "unset" for this test
+        r = client.get("/api/admin/payment-settings", headers=_admin_headers())
+        assert r.status_code == 200
+        assert r.json()["upi_vpa"] is None
+        assert r.json()["stripe_secret_key_set"] is False
+
+    def test_setting_upi_vpa_makes_it_available(self, client):
+        r = client.put(
+            "/api/admin/payment-settings", json={"upi_vpa": "shop@okaxis", "upi_payee_name": "My Shop"},
+            headers=_admin_headers(),
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["upi_vpa"] == "shop@okaxis"
+        assert client.get("/api/billing/payment-methods").json()["upi_available"] is True
+
+        body = _signup(client, "+917004000010")
+        r = client.get("/api/billing/upi/details", params={"plan": "standard"}, headers=_auth(body["token"]))
+        assert r.status_code == 200, r.text
+        assert r.json()["vpa"] == "shop@okaxis"
+        assert r.json()["payee_name"] == "My Shop"
+
+    def test_stripe_secret_key_must_look_like_a_secret_key(self, client):
+        r = client.put(
+            "/api/admin/payment-settings", json={"stripe_secret_key": "pk_live_notasecret"}, headers=_admin_headers(),
+        )
+        assert r.status_code == 400
+
+    def test_stripe_secret_key_never_echoed_back_only_masked(self, client):
+        r = client.put(
+            "/api/admin/payment-settings",
+            json={"stripe_secret_key": "sk_live_abcd1234", "stripe_webhook_secret": "whsec_xyz"},
+            headers=_admin_headers(),
+        )
+        assert r.status_code == 200, r.text
+        assert "sk_live_abcd1234" not in r.text
+        assert r.json()["stripe_secret_key_set"] is True
+        assert r.json()["stripe_secret_key_last4"] == "1234"
+        assert r.json()["stripe_webhook_secret_set"] is True
+        assert client.get("/api/billing/payment-methods").json()["stripe_available"] is True
+
+    def test_qr_image_url_surfaces_on_upi_details(self, client):
+        client.put("/api/admin/payment-settings", json={"upi_vpa": "shop@okaxis"}, headers=_admin_headers())
+        client.put(
+            "/api/admin/payment-settings", json={"upi_qr_image_url": "https://cdn.example.com/qr.png"},
+            headers=_admin_headers(),
+        )
+        body = _signup(client, "+917004000011")
+        r = client.get("/api/billing/upi/details", params={"plan": "standard"}, headers=_auth(body["token"]))
+        assert r.json()["qr_image_url"] == "https://cdn.example.com/qr.png"
+
+        client.put("/api/admin/payment-settings", json={"clear_upi_qr_image_url": True}, headers=_admin_headers())
+        r = client.get("/api/admin/payment-settings", headers=_admin_headers())
+        assert r.json()["upi_qr_image_url"] is None
+
+    def test_clearing_stripe_key_disables_it_again(self, client):
+        client.put("/api/admin/payment-settings", json={"stripe_secret_key": "sk_live_abcd1234"}, headers=_admin_headers())
+        assert client.get("/api/billing/payment-methods").json()["stripe_available"] is True
+        client.put("/api/admin/payment-settings", json={"clear_stripe_secret_key": True}, headers=_admin_headers())
+        assert client.get("/api/billing/payment-methods").json()["stripe_available"] is False

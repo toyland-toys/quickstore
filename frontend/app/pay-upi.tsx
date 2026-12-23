@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Linking, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -136,6 +136,12 @@ export default function PayUpi() {
               <Text style={styles.sub}>Pay to</Text>
               <Text style={styles.vpa}>{details.vpa}</Text>
               <Text style={styles.sub}>{details.payee_name}</Text>
+              {details.qr_image_url ? (
+                <View style={{ alignItems: 'center', marginVertical: 12 }}>
+                  <Image source={{ uri: details.qr_image_url }} style={styles.qrImage} />
+                  <Text style={styles.sub}>Scan with any UPI app</Text>
+                </View>
+              ) : null}
               <PrimaryButton testID="pay-upi-open-app" title="Open UPI app to pay" onPress={openUpiApp} />
             </View>
 
@@ -198,6 +204,7 @@ const styles = StyleSheet.create({
   applyCouponText: { color: theme.color.brand, fontWeight: '700', fontSize: 13 },
   sub: { fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: 6 },
   vpa: { fontSize: 16, fontWeight: '700', marginBottom: 12 },
+  qrImage: { width: 180, height: 180, borderRadius: 12, borderWidth: 1, borderColor: theme.color.border },
   sectionTitle: { fontSize: 14, fontWeight: '700', marginBottom: 6 },
   helper: { color: theme.color.onSurfaceMuted, fontSize: 12, marginBottom: 14 },
   attachBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 },

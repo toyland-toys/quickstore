@@ -12,6 +12,13 @@ Both support an optional coupon discount, applied by the caller in server.py
 (see _validate_coupon/_apply_coupon_discount there) before the amount/price
 reaches these functions -- this module only ever sees the final amount.
 
+This module takes every credential (UPI VPA, Stripe secret/webhook key) as a
+parameter rather than reading config.py itself: server.py's
+_payment_settings() resolves the admin-configured value (set from the
+dashboard's Payment Settings screen, see /admin/payment-settings) falling
+back to config.py's env vars, and passes the result in here. That keeps this
+module ignorant of where a credential came from.
+
 The `stripe` package is only imported inside the functions that need it, the
 same way server.py only imports `twilio` once that provider is actually
 selected -- so a deployment that never configures Stripe doesn't need the
@@ -23,22 +30,20 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
-import config
 
-
-def upi_payment_details(*, amount_inr: int, note: str) -> Dict[str, Any]:
+def upi_payment_details(*, amount_inr: int, note: str, vpa: str, payee_name: str) -> Dict[str, Any]:
     """What the UPI payment screen needs: the VPA/payee/amount to display,
     plus a upi:// deep link that opens directly in any UPI app on the
     seller's phone with the amount pre-filled."""
-    if not config.UPI_VPA:
-        raise ValueError("UPI_VPA is not configured")
+    if not vpa:
+        raise ValueError("UPI isn't configured yet -- set a VPA in admin Payment Settings")
     upi_link = (
-        f"upi://pay?pa={quote(config.UPI_VPA)}&pn={quote(config.UPI_PAYEE_NAME)}"
+        f"upi://pay?pa={quote(vpa)}&pn={quote(payee_name)}"
         f"&am={amount_inr}&cu=INR&tn={quote(note)}"
     )
     return {
-        "vpa": config.UPI_VPA,
-        "payee_name": config.UPI_PAYEE_NAME,
+        "vpa": vpa,
+        "payee_name": payee_name,
         "amount_inr": amount_inr,
         "upi_link": upi_link,
     }
@@ -46,18 +51,18 @@ def upi_payment_details(*, amount_inr: int, note: str) -> Dict[str, Any]:
 
 def create_checkout_session(
     *, plan: str, plan_name: str, price_usd_year: float, seller_id: str, success_url: str, cancel_url: str,
-    coupon_code: Optional[str] = None,
+    secret_key: str, coupon_code: Optional[str] = None,
 ) -> str:
     """Creates a Stripe Checkout Session for one year of a plan (already
     coupon-discounted by the caller, if a coupon was given) and returns its
     hosted URL. metadata carries plan/seller_id/coupon_code so the webhook
     can grant the right plan -- and redeem the coupon -- without a separate
     lookup table."""
-    if not config.STRIPE_CONFIGURED:
-        raise ValueError("STRIPE_SECRET_KEY is not configured")
+    if not secret_key:
+        raise ValueError("Stripe isn't configured yet -- set a secret key in admin Payment Settings")
     import stripe
 
-    stripe.api_key = config.STRIPE_SECRET_KEY
+    stripe.api_key = secret_key
     metadata = {"plan": plan, "seller_id": seller_id}
     if coupon_code:
         metadata["coupon_code"] = coupon_code
@@ -79,13 +84,13 @@ def create_checkout_session(
     return session.url
 
 
-def verify_webhook(*, payload: bytes, sig_header: str) -> Dict[str, Any]:
+def verify_webhook(*, payload: bytes, sig_header: str, webhook_secret: str) -> Dict[str, Any]:
     """Verifies a Stripe webhook's signature and returns the decoded event.
     Raises on a bad/missing signature -- callers must not process the
     payload without calling this first."""
-    if not config.STRIPE_CONFIGURED or not config.STRIPE_WEBHOOK_SECRET:
-        raise ValueError("Stripe webhook is not configured")
+    if not webhook_secret:
+        raise ValueError("Stripe webhook isn't configured yet -- set a webhook secret in admin Payment Settings")
     import stripe
 
-    event = stripe.Webhook.construct_event(payload, sig_header, config.STRIPE_WEBHOOK_SECRET)
+    event = stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
     return event

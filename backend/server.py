@@ -250,9 +250,9 @@ class HandleClaim(BaseModel):
 # falls back to the seller-storefront lookup for anything not on this list.
 # Kept in sync with frontend/nginx.conf's own copy of this same list by hand.
 RESERVED_HANDLES = {
-    "admin", "admin-coupons", "admin-payments", "admin-plans", "admin-sellers", "admin-settings",
-    "basic-details", "change-pin", "groups", "metal-rates", "pay-upi", "pin-lock", "plans-billing",
-    "product-types", "settings", "storefront-preview", "team-access", "team-join", "visitors",
+    "admin", "admin-coupons", "admin-payment-settings", "admin-payments", "admin-plans", "admin-sellers",
+    "admin-settings", "basic-details", "change-pin", "groups", "metal-rates", "pay-upi", "pin-lock",
+    "plans-billing", "product-types", "settings", "storefront-preview", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
 }
 
@@ -369,7 +369,24 @@ async def get_settings() -> Dict[str, Any]:
         s.pop("admin_pin", None)
     s.setdefault("admin_login_fail_count", 0)
     s.setdefault("admin_locked_until", None)
+    s.setdefault("upi_vpa", "")
+    s.setdefault("upi_payee_name", "")
+    s.setdefault("upi_qr_image_url", None)
+    s.setdefault("stripe_secret_key", "")
+    s.setdefault("stripe_webhook_secret", "")
     return s
+
+def _payment_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Admin-configured payment settings (set from the dashboard -- see
+    /admin/payment-settings below), falling back to config.py's env vars so
+    an existing env-var-only deployment keeps working untouched."""
+    return {
+        "upi_vpa": settings.get("upi_vpa") or config.UPI_VPA,
+        "upi_payee_name": settings.get("upi_payee_name") or config.UPI_PAYEE_NAME,
+        "upi_qr_image_url": settings.get("upi_qr_image_url"),
+        "stripe_secret_key": settings.get("stripe_secret_key") or config.STRIPE_SECRET_KEY,
+        "stripe_webhook_secret": settings.get("stripe_webhook_secret") or config.STRIPE_WEBHOOK_SECRET,
+    }
 
 # ---------- Auth ----------
 @api.get("/")
@@ -1231,6 +1248,63 @@ async def update_admin_settings(body: AdminSettingsUpdate, s: Dict[str, Any] = D
     s = await get_settings()
     return {"otp_provider": s["otp_provider"]}
 
+class AdminPaymentSettingsUpdate(BaseModel):
+    upi_vpa: Optional[str] = None
+    upi_payee_name: Optional[str] = None
+    upi_qr_image_url: Optional[str] = None
+    clear_upi_qr_image_url: bool = False
+    stripe_secret_key: Optional[str] = None
+    clear_stripe_secret_key: bool = False
+    stripe_webhook_secret: Optional[str] = None
+    clear_stripe_webhook_secret: bool = False
+
+def _payment_settings_view(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """The admin-facing shape -- never echoes a Stripe secret back, only
+    whether one is set and its last 4 characters, so the dashboard can show
+    'configured' without displaying (or re-leaking) the full key."""
+    pay = _payment_settings(settings)
+    return {
+        "upi_vpa": pay["upi_vpa"] or None,
+        "upi_payee_name": pay["upi_payee_name"] or None,
+        "upi_qr_image_url": pay["upi_qr_image_url"],
+        "stripe_secret_key_set": bool(pay["stripe_secret_key"]),
+        "stripe_secret_key_last4": pay["stripe_secret_key"][-4:] if pay["stripe_secret_key"] else None,
+        "stripe_webhook_secret_set": bool(pay["stripe_webhook_secret"]),
+    }
+
+@api.get("/admin/payment-settings")
+async def admin_get_payment_settings(s: Dict[str, Any] = Depends(require_admin)):
+    return _payment_settings_view(await get_settings())
+
+@api.put("/admin/payment-settings")
+async def admin_update_payment_settings(body: AdminPaymentSettingsUpdate, s: Dict[str, Any] = Depends(require_admin)):
+    update: Dict[str, Any] = {}
+    if body.upi_vpa is not None:
+        update["upi_vpa"] = body.upi_vpa.strip()
+    if body.upi_payee_name is not None:
+        update["upi_payee_name"] = body.upi_payee_name.strip()
+    if body.clear_upi_qr_image_url:
+        update["upi_qr_image_url"] = None
+    elif body.upi_qr_image_url is not None:
+        update["upi_qr_image_url"] = body.upi_qr_image_url
+    if body.clear_stripe_secret_key:
+        update["stripe_secret_key"] = ""
+    elif body.stripe_secret_key:
+        if not body.stripe_secret_key.strip().startswith("sk_"):
+            raise HTTPException(
+                400,
+                "That doesn't look like a Stripe secret key (it should start with sk_). "
+                "Use the Secret key from your Stripe dashboard, not the Publishable key.",
+            )
+        update["stripe_secret_key"] = body.stripe_secret_key.strip()
+    if body.clear_stripe_webhook_secret:
+        update["stripe_webhook_secret"] = ""
+    elif body.stripe_webhook_secret:
+        update["stripe_webhook_secret"] = body.stripe_webhook_secret.strip()
+    if update:
+        await db.settings.update_one({"id": "global"}, {"$set": update})
+    return _payment_settings_view(await get_settings())
+
 # ---------- Admin: seller management ----------
 def _extract_storage_key(image_url: Optional[str]) -> Optional[str]:
     """Reverse of build_public_url: pull the storage key back out of a proxy
@@ -1847,7 +1921,8 @@ async def _redeem_coupon(code: str) -> None:
 async def billing_payment_methods():
     """Tells the app which alternative payment methods are available, so it
     only offers ones that are actually configured."""
-    return {"upi_available": bool(config.UPI_VPA), "stripe_available": config.STRIPE_CONFIGURED}
+    pay = _payment_settings(await get_settings())
+    return {"upi_available": bool(pay["upi_vpa"]), "stripe_available": bool(pay["stripe_secret_key"])}
 
 @api.get("/billing/upi/details")
 async def billing_upi_details(plan: str, coupon: Optional[str] = None, user=Depends(current_user)):
@@ -1860,11 +1935,17 @@ async def billing_upi_details(plan: str, coupon: Optional[str] = None, user=Depe
         coupon_doc = await _validate_coupon(coupon, plan)
         amount_inr = _apply_coupon_discount(amount_inr, coupon_doc, "inr")
         applied_coupon = coupon_doc["code"]
+    pay = _payment_settings(await get_settings())
     try:
-        details = payments.upi_payment_details(amount_inr=amount_inr, note=f"NowSell {plan} plan")
+        details = payments.upi_payment_details(
+            amount_inr=amount_inr, note=f"NowSell {plan} plan", vpa=pay["upi_vpa"], payee_name=pay["upi_payee_name"],
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    return {**details, "plan": plan, "coupon_applied": applied_coupon, "original_amount_inr": plan_doc["price_inr_year"]}
+    return {
+        **details, "plan": plan, "coupon_applied": applied_coupon, "original_amount_inr": plan_doc["price_inr_year"],
+        "qr_image_url": pay["upi_qr_image_url"],
+    }
 
 class UpiPaymentRequestIn(BaseModel):
     plan: str
@@ -1964,7 +2045,8 @@ class StripeCheckoutRequest(BaseModel):
 
 @api.post("/billing/stripe/checkout")
 async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, user=Depends(current_user)):
-    if not config.STRIPE_CONFIGURED:
+    pay = _payment_settings(await get_settings())
+    if not pay["stripe_secret_key"]:
         raise HTTPException(400, "Stripe is not configured")
     if body.plan not in await plan_store.paid_plan_keys(db):
         raise HTTPException(400, f"Unknown plan: {body.plan}")
@@ -1983,6 +2065,7 @@ async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, 
             price_usd_year=price_usd_year,
             seller_id=user["id"],
             coupon_code=coupon_code,
+            secret_key=pay["stripe_secret_key"],
             success_url=f"{base}/success",
             cancel_url=f"{base}/cancel",
         )
@@ -2010,8 +2093,9 @@ async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Hea
     for checkout.session.completed. No other auth is needed; trust comes
     entirely from the signature, verified below."""
     payload = await request.body()
+    pay = _payment_settings(await get_settings())
     try:
-        event = payments.verify_webhook(payload=payload, sig_header=stripe_signature or "")
+        event = payments.verify_webhook(payload=payload, sig_header=stripe_signature or "", webhook_secret=pay["stripe_webhook_secret"])
     except Exception as exc:
         raise HTTPException(400, f"Invalid Stripe webhook: {exc}")
 

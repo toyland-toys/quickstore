@@ -97,6 +97,15 @@ export default function Admin() {
               <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
             </Pressable>
             <View style={{ height: 12 }} />
+            <Pressable testID="admin-payment-settings-btn" onPress={() => router.push('/admin-payment-settings')} style={styles.card}>
+              <Ionicons name="card-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Payment settings</Text>
+                <Text style={styles.cardSub}>Set your UPI ID/QR code and Stripe keys</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+            <View style={{ height: 12 }} />
             <Pressable testID="admin-payments-btn" onPress={() => router.push('/admin-payments')} style={styles.card}>
               <Ionicons name="cash-outline" size={22} color={theme.color.brand} />
               <View style={{ flex: 1, marginLeft: 12 }}>

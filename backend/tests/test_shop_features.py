@@ -477,7 +477,7 @@ class TestAlternativePayments:
     def test_payment_methods_reports_what_is_configured(self, client, monkeypatch):
         import config
         monkeypatch.setattr(config, "UPI_VPA", "")
-        monkeypatch.setattr(config, "STRIPE_CONFIGURED", False)
+        monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")
         r = client.get("/api/billing/payment-methods")
         assert r.json() == {"upi_available": False, "stripe_available": False}
 
@@ -571,7 +571,7 @@ class TestAlternativePayments:
     def test_stripe_checkout_creates_a_session_when_configured(self, client, monkeypatch):
         import config
         import payments
-        monkeypatch.setattr(config, "STRIPE_CONFIGURED", True)
+        monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "sk_test_123")
         monkeypatch.setattr(
             payments, "create_checkout_session",
             lambda **kwargs: "https://checkout.stripe.com/pay/cs_test_123",
