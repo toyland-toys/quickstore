@@ -252,8 +252,8 @@ class HandleClaim(BaseModel):
 RESERVED_HANDLES = {
     "admin", "admin-coupons", "admin-payment-settings", "admin-payments", "admin-plans", "admin-sellers",
     "admin-settings", "basic-details", "change-pin", "groups", "metal-rates", "pay-upi", "pin-lock",
-    "plans-billing", "product-types", "settings", "storefront-preview", "team-access", "team-join", "visitors",
-    "catalog", "orders", "store",
+    "plans-billing", "product-types", "settings", "storefront-preview", "support", "team-access",
+    "team-join", "visitors", "catalog", "orders", "store",
 }
 
 class ShopCustomization(BaseModel):
@@ -374,7 +374,17 @@ async def get_settings() -> Dict[str, Any]:
     s.setdefault("upi_qr_image_url", None)
     s.setdefault("stripe_secret_key", "")
     s.setdefault("stripe_webhook_secret", "")
+    s.setdefault("support_whatsapp_number", "")
+    s.setdefault("support_email", "")
     return s
+
+def _support_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """Admin-configured support contact (see /admin/support-settings),
+    falling back to config.py's env vars."""
+    return {
+        "whatsapp_number": settings.get("support_whatsapp_number") or config.SUPPORT_WHATSAPP_NUMBER,
+        "email": settings.get("support_email") or config.SUPPORT_EMAIL,
+    }
 
 def _payment_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
     """Admin-configured payment settings (set from the dashboard -- see
@@ -536,6 +546,17 @@ async def me(user=Depends(current_user)):
         "subscription": await _status_for(user),
         "metal_rates": user.get("metal_rates") or {"gold_per_gram": 0, "silver_per_gram": 0},
         "enabled_product_types": product_types.available_types_for(user.get("enabled_product_types")),
+    }
+
+@api.get("/support")
+async def support_contact(user=Depends(current_user)):
+    """The admin-configured support contact (see /admin/support-settings),
+    for the app's Contact Support screen -- a WhatsApp deep link with a
+    predefined message as the primary option, email as the backup."""
+    contact = _support_settings(await get_settings())
+    return {
+        "whatsapp_number": contact["whatsapp_number"] or None,
+        "email": contact["email"] or None,
     }
 
 @api.put("/me/shop")
@@ -1304,6 +1325,31 @@ async def admin_update_payment_settings(body: AdminPaymentSettingsUpdate, s: Dic
     if update:
         await db.settings.update_one({"id": "global"}, {"$set": update})
     return _payment_settings_view(await get_settings())
+
+class AdminSupportSettingsUpdate(BaseModel):
+    whatsapp_number: Optional[str] = None  # E.164, e.g. +919876543210
+    email: Optional[str] = None
+
+@api.get("/admin/support-settings")
+async def admin_get_support_settings(s: Dict[str, Any] = Depends(require_admin)):
+    return _support_settings(await get_settings())
+
+@api.put("/admin/support-settings")
+async def admin_update_support_settings(body: AdminSupportSettingsUpdate, s: Dict[str, Any] = Depends(require_admin)):
+    update: Dict[str, Any] = {}
+    if body.whatsapp_number is not None:
+        number = body.whatsapp_number.strip()
+        if number and not re.match(r"^\+?\d{7,15}$", number):
+            raise HTTPException(400, "WhatsApp number should be digits only, optionally starting with +")
+        update["support_whatsapp_number"] = number
+    if body.email is not None:
+        email = body.email.strip()
+        if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            raise HTTPException(400, "Invalid email address")
+        update["support_email"] = email
+    if update:
+        await db.settings.update_one({"id": "global"}, {"$set": update})
+    return _support_settings(await get_settings())
 
 # ---------- Admin: seller management ----------
 def _extract_storage_key(image_url: Optional[str]) -> Optional[str]:

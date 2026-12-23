@@ -78,6 +78,16 @@ export default function Settings() {
         </Pressable>
 
         <View style={{ height: 12 }} />
+        <Pressable testID="settings-support-btn" onPress={() => router.push('/support')} style={styles.card}>
+          <Ionicons name="help-buoy-outline" size={22} color={theme.color.brand} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.cardTitle}>Contact support</Text>
+            <Text style={styles.cardSub}>WhatsApp us, or email as a backup</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+        </Pressable>
+
+        <View style={{ height: 12 }} />
         <Pressable testID="settings-change-pin-btn" onPress={() => router.push('/change-pin')} style={styles.card}>
           <Ionicons name="keypad-outline" size={22} color={theme.color.brand} />
           <View style={{ flex: 1, marginLeft: 12 }}>

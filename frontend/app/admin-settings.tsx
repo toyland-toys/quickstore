@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,13 +17,21 @@ export default function AdminSettings() {
   const [twilioConfigured, setTwilioConfigured] = useState(false);
   const [togglingProvider, setTogglingProvider] = useState(false);
   const [newPin, setNewPin] = useState('');
+  const [whatsappNumber, setWhatsappNumber] = useState('');
+  const [supportEmail, setSupportEmail] = useState('');
+  const [savingSupport, setSavingSupport] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const s = await adminApi<{ otp_provider: 'dev' | 'twilio'; twilio_configured: boolean }>('/admin/settings');
+      const [s, support] = await Promise.all([
+        adminApi<{ otp_provider: 'dev' | 'twilio'; twilio_configured: boolean }>('/admin/settings'),
+        adminApi<{ whatsapp_number: string; email: string }>('/admin/support-settings'),
+      ]);
       setProvider(s.otp_provider);
       setTwilioConfigured(s.twilio_configured);
+      setWhatsappNumber(support.whatsapp_number || '');
+      setSupportEmail(support.email || '');
     } catch (e: any) {
       notify('Could not load settings', e.message);
     } finally {
@@ -63,6 +71,21 @@ export default function AdminSettings() {
     }
   };
 
+  const saveSupportContact = async () => {
+    setSavingSupport(true);
+    try {
+      await adminApi('/admin/support-settings', {
+        method: 'PUT',
+        body: { whatsapp_number: whatsappNumber.trim(), email: supportEmail.trim() },
+      });
+      notify('Updated', 'Support contact updated.');
+    } catch (e: any) {
+      notify('Could not update support contact', e.message);
+    } finally {
+      setSavingSupport(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
@@ -74,7 +97,7 @@ export default function AdminSettings() {
         {loading ? (
           <ActivityIndicator color={theme.color.brand} style={{ marginTop: 40 }} />
         ) : (
-          <View style={{ padding: 20 }}>
+          <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
             <View style={styles.card}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>SMS OTP (Twilio)</Text>
@@ -89,7 +112,24 @@ export default function AdminSettings() {
             <Text style={styles.heading}>Change admin PIN</Text>
             <FormField testID="admin-new-pin-input" label="New PIN (6-10 digits)" keyboardType="number-pad" secureTextEntry value={newPin} onChangeText={setNewPin} />
             <PrimaryButton testID="admin-change-pin-btn" title="Update admin PIN" onPress={changeAdminPin} />
-          </View>
+
+            <View style={{ height: 24 }} />
+            <Text style={styles.heading}>Support contact (shown to sellers)</Text>
+            <Text style={styles.cardSub}>
+              Sellers see these on their Contact Support screen -- WhatsApp as the primary option (opens with a
+              predefined message), email as the backup.
+            </Text>
+            <View style={{ height: 12 }} />
+            <FormField
+              testID="admin-support-whatsapp-input" label="WhatsApp number" placeholder="+919876543210"
+              value={whatsappNumber} onChangeText={setWhatsappNumber} keyboardType="phone-pad"
+            />
+            <FormField
+              testID="admin-support-email-input" label="Support email" placeholder="support@nowsell.online"
+              value={supportEmail} onChangeText={setSupportEmail} autoCapitalize="none" keyboardType="email-address"
+            />
+            <PrimaryButton testID="admin-support-save-btn" title="Save support contact" onPress={saveSupportContact} loading={savingSupport} />
+          </ScrollView>
         )}
       </KeyboardAvoidingView>
     </SafeAreaView>

@@ -180,6 +180,15 @@ STRIPE_WEBHOOK_SECRET = _str("STRIPE_WEBHOOK_SECRET")
 STRIPE_CONFIGURED = bool(STRIPE_SECRET_KEY)
 
 # --------------------------------------------------------------------------
+# Support contact (shown to sellers in-app)
+# --------------------------------------------------------------------------
+# Both are admin-editable from the dashboard (see server.py's
+# _support_settings helper and /admin/support-settings) -- these env vars
+# are only the fallback default for a deployment that hasn't set them there.
+SUPPORT_WHATSAPP_NUMBER = _str("SUPPORT_WHATSAPP_NUMBER")  # E.164, e.g. +919876543210
+SUPPORT_EMAIL = _str("SUPPORT_EMAIL")
+
+# --------------------------------------------------------------------------
 # Admin (app-owner) panel login
 # --------------------------------------------------------------------------
 # Guards the /admin/* endpoints -- not a seller's own app-open PIN (that's a
