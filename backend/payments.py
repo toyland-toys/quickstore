@@ -1,16 +1,16 @@
-"""Alternative, outside-app payment methods.
-
-Apple/Google in-app purchase (see apple_iap.py / google_play.py) stays the
-default, required path for a mobile subscription -- these are opt-in
-alternatives for sellers whose store's own payment method doesn't work well
-for them, which is common in markets where cards-on-file with the app
-stores are inconsistent:
+"""Billing payment methods, used instead of Apple/Google in-app purchase for
+now (see apple_iap.py / google_play.py, kept in the codebase but not wired
+into the app -- IAP can be turned back on later without rebuilding this):
 
 - UPI (India): no payment-gateway API. The seller pays a fixed VPA directly
   from any UPI app and submits the transaction reference; an admin approves
   it from the dashboard (see server.py's /admin/payment-requests routes).
 - Stripe (international): fully automated via Checkout + webhook, no manual
   approval needed.
+
+Both support an optional coupon discount, applied by the caller in server.py
+(see _validate_coupon/_apply_coupon_discount there) before the amount/price
+reaches these functions -- this module only ever sees the final amount.
 
 The `stripe` package is only imported inside the functions that need it, the
 same way server.py only imports `twilio` once that provider is actually
@@ -20,7 +20,7 @@ package installed at all.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from urllib.parse import quote
 
 import config
@@ -45,16 +45,22 @@ def upi_payment_details(*, amount_inr: int, note: str) -> Dict[str, Any]:
 
 
 def create_checkout_session(
-    *, plan: str, plan_name: str, price_usd_year: float, seller_id: str, success_url: str, cancel_url: str
+    *, plan: str, plan_name: str, price_usd_year: float, seller_id: str, success_url: str, cancel_url: str,
+    coupon_code: Optional[str] = None,
 ) -> str:
-    """Creates a Stripe Checkout Session for one year of a plan and returns
-    its hosted URL. metadata carries plan/seller_id so the webhook can grant
-    the right plan without a separate lookup table."""
+    """Creates a Stripe Checkout Session for one year of a plan (already
+    coupon-discounted by the caller, if a coupon was given) and returns its
+    hosted URL. metadata carries plan/seller_id/coupon_code so the webhook
+    can grant the right plan -- and redeem the coupon -- without a separate
+    lookup table."""
     if not config.STRIPE_CONFIGURED:
         raise ValueError("STRIPE_SECRET_KEY is not configured")
     import stripe
 
     stripe.api_key = config.STRIPE_SECRET_KEY
+    metadata = {"plan": plan, "seller_id": seller_id}
+    if coupon_code:
+        metadata["coupon_code"] = coupon_code
     session = stripe.checkout.Session.create(
         mode="payment",
         payment_method_types=["card"],
@@ -66,7 +72,7 @@ def create_checkout_session(
             },
             "quantity": 1,
         }],
-        metadata={"plan": plan, "seller_id": seller_id},
+        metadata=metadata,
         success_url=success_url,
         cancel_url=cancel_url,
     )

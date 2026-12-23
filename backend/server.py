@@ -26,6 +26,7 @@ import product_types
 import apple_iap
 import google_play
 import payments
+import plan_store
 
 ROOT_DIR = config.ROOT_DIR
 
@@ -249,9 +250,9 @@ class HandleClaim(BaseModel):
 # falls back to the seller-storefront lookup for anything not on this list.
 # Kept in sync with frontend/nginx.conf's own copy of this same list by hand.
 RESERVED_HANDLES = {
-    "admin", "admin-payments", "admin-sellers", "admin-settings", "basic-details", "change-pin",
-    "groups", "metal-rates", "pay-upi", "pin-lock", "plans-billing", "product-types", "settings",
-    "storefront-preview", "team-access", "team-join", "visitors",
+    "admin", "admin-coupons", "admin-payments", "admin-plans", "admin-sellers", "admin-settings",
+    "basic-details", "change-pin", "groups", "metal-rates", "pay-upi", "pin-lock", "plans-billing",
+    "product-types", "settings", "storefront-preview", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
 }
 
@@ -444,7 +445,9 @@ async def verify_otp(body: OtpVerify):
                 "banner_url": None,
                 "whatsapp_number": mobile,
             },
-            "subscription": entitlement.new_free_trial_subscription(),
+            "subscription": entitlement.new_free_trial_subscription(
+                (await plan_store.live_plan_or_default(db, plans.FREE)).get("duration_days")
+            ),
             "created_at": now_iso(),
         }
         await db.users.insert_one(user.copy())
@@ -461,7 +464,7 @@ async def verify_otp(body: OtpVerify):
             "handle": user.get("handle"),
             "has_pin": bool(user.get("pin_hash")),
             "shop": user.get("shop", {}),
-            "subscription": entitlement.compute_status(user),
+            "subscription": await _status_for(user),
         },
     }
 
@@ -513,7 +516,7 @@ async def me(user=Depends(current_user)):
         "handle": user.get("handle"),
         "has_pin": bool(user.get("pin_hash")),
         "shop": sign_shop(user.get("shop", {})),
-        "subscription": entitlement.compute_status(user),
+        "subscription": await _status_for(user),
         "metal_rates": user.get("metal_rates") or {"gold_per_gram": 0, "silver_per_gram": 0},
         "enabled_product_types": product_types.available_types_for(user.get("enabled_product_types")),
     }
@@ -689,7 +692,7 @@ def _prepare_product_doc(body: ProductIn, user: Dict[str, Any], *, existing_type
 
 @api.post("/products")
 async def create_product(body: ProductIn, user=Depends(current_user)):
-    status = entitlement.compute_status(user)
+    status = await _status_for(user)
     if not status["active"]:
         raise HTTPException(402, "Your plan has expired. Upgrade from Plans & Billing to keep selling.")
     limit = status["product_limit"]
@@ -1146,7 +1149,7 @@ VISITOR_HISTORY_LIMIT = {plans.BUSINESS: 50, plans.ENTERPRISE: 500}
 
 @api.get("/visitors")
 async def list_visitors(user=Depends(current_user)):
-    status = entitlement.compute_status(user)
+    status = await _status_for(user)
     if "visitor_analytics" not in status["extras"]:
         raise HTTPException(
             402,
@@ -1275,14 +1278,16 @@ async def _delete_seller_account(user: Dict[str, Any]) -> None:
     await db.otp_codes.delete_one({"mobile_number": user["mobile_number"]})
     await db.users.delete_one({"id": seller_id})
 
-def _seller_summary(user: Dict[str, Any]) -> Dict[str, Any]:
+def _seller_summary(user: Dict[str, Any], catalogue: Dict[str, Any]) -> Dict[str, Any]:
+    plan_key = (user.get("subscription") or {}).get("plan", plans.FREE)
+    plan = catalogue.get(plan_key) or plans.get_plan(plan_key)
     return {
         "id": user["id"],
         "mobile_number": user["mobile_number"],
         "handle": user.get("handle"),
         "shop_title": (user.get("shop") or {}).get("title") or "",
         "created_at": user.get("created_at"),
-        "subscription": entitlement.compute_status(user),
+        "subscription": entitlement.compute_status(user, plan),
         "is_suspended": bool(user.get("is_suspended")),
         "has_pin": bool(user.get("pin_hash")),
     }
@@ -1302,7 +1307,8 @@ async def admin_list_sellers(
     total = await db.users.count_documents(query)
     cur = db.users.find(query, {"_id": 0}).sort("created_at", -1).skip(max(0, offset)).limit(limit)
     sellers = await cur.to_list(limit)
-    return {"total": total, "sellers": [_seller_summary(u) for u in sellers]}
+    catalogue = await plan_store.catalogue(db, include_inactive=True)
+    return {"total": total, "sellers": [_seller_summary(u, catalogue) for u in sellers]}
 
 @api.get("/admin/sellers/{seller_id}")
 async def admin_get_seller(seller_id: str, s: Dict[str, Any] = Depends(require_admin)):
@@ -1315,7 +1321,8 @@ async def admin_get_seller(seller_id: str, s: Dict[str, Any] = Depends(require_a
         "orders": await db.orders.count_documents({"seller_id": seller_id}),
         "visitors": await db.visitors.count_documents({"seller_id": seller_id}),
     }
-    return {**_seller_summary(user), "shop": sign_shop(dict(user.get("shop", {}))), "counts": counts}
+    catalogue = await plan_store.catalogue(db, include_inactive=True)
+    return {**_seller_summary(user, catalogue), "shop": sign_shop(dict(user.get("shop", {}))), "counts": counts}
 
 class AdminPlanOverride(BaseModel):
     plan: str
@@ -1332,10 +1339,10 @@ async def admin_set_seller_subscription(
     user = await db.users.find_one({"id": seller_id}, {"_id": 0})
     if not user:
         raise HTTPException(404, "Seller not found")
-    if body.plan not in plans.PLANS:
-        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PLANS)}")
-    plan = plans.get_plan(body.plan)
-    default_days = plan["duration_days"] if body.plan == plans.FREE else 365
+    if body.plan not in await plan_store.catalogue(db, include_inactive=True):
+        raise HTTPException(400, f"Unknown plan: {body.plan}")
+    plan = await plan_store.live_plan_or_default(db, body.plan)
+    default_days = plan["duration_days"] if plan.get("is_free") else 365
     days = body.days if body.days is not None else default_days
     period_end_iso = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat() if days else None
     await _apply_subscription(
@@ -1343,7 +1350,7 @@ async def admin_set_seller_subscription(
         product_id=f"admin_{body.plan}", period_end_iso=period_end_iso,
     )
     updated = await db.users.find_one({"id": seller_id}, {"_id": 0})
-    return entitlement.compute_status(updated)
+    return await _status_for(updated)
 
 class AdminExtendRequest(BaseModel):
     days: int  # added on top of the later of (current period_end, now) -- never shortens a period
@@ -1373,7 +1380,7 @@ async def admin_extend_seller(seller_id: str, body: AdminExtendRequest, s: Dict[
         }},
     )
     updated = await db.users.find_one({"id": seller_id}, {"_id": 0})
-    return entitlement.compute_status(updated)
+    return await _status_for(updated)
 
 class AdminSuspendRequest(BaseModel):
     suspended: bool
@@ -1418,15 +1425,18 @@ async def admin_delete_seller(seller_id: str, body: AdminDeleteSellerConfirm, s:
 @api.get("/admin/stats")
 async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
     total_sellers = await db.users.count_documents({})
+    catalogue = await plan_store.catalogue(db, include_inactive=True)
     plan_counts = {}
-    for key in plans.PLANS:
+    for key in catalogue:
         plan_counts[key] = await db.users.count_documents({"subscription.plan": key})
     week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-    # Listed-price estimate, not actual collected revenue: ignores Apple/Google's
-    # cut, any admin-comped (source="admin") sellers paying nothing, and mid-cycle
-    # plan changes. Good enough for a dashboard number, not for accounting.
+    # Listed-price estimate, not actual collected revenue: ignores any
+    # coupon discount actually applied, any admin-comped (source="admin")
+    # sellers paying nothing, and mid-cycle plan changes. Good enough for a
+    # dashboard number, not for accounting.
     estimated_mrr_inr = sum(
-        plan_counts[key] * plans.get_plan(key)["price_inr_month"] for key in plans.PAID_PLANS
+        plan_counts[key] * plan["price_inr_month"]
+        for key, plan in catalogue.items() if not plan.get("is_free")
     )
     return {
         "total_sellers": total_sellers,
@@ -1440,11 +1450,13 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
     }
 
 # ---------- Billing (Apple / Google Play subscriptions) ----------
-# Mobile-only: there is no web checkout, so every paid plan starts life as a
-# StoreKit2 purchase or a Play Billing purchase in the native app. The app
-# verifies it against this backend (so a jailbroken/sideloaded client can't
-# just claim a plan), and the store's own webhook keeps it in sync afterwards
-# (renewals, cancellations, refunds) without the app needing to be open.
+# Not currently wired into the app -- UPI/Stripe (further down) are the
+# active billing paths for now. Kept in the codebase so IAP can be turned
+# back on later without rebuilding this verification/webhook plumbing: once
+# a store product purchase comes in, the app verifies it against this
+# backend (so a jailbroken/sideloaded client can't just claim a plan), and
+# the store's own webhook keeps it in sync afterwards (renewals,
+# cancellations, refunds) without the app needing to be open.
 
 class AppleVerifyRequest(BaseModel):
     signed_transaction: str  # StoreKit2 Transaction.jwsRepresentation
@@ -1466,13 +1478,20 @@ async def _apply_subscription(user_id: str, *, plan: str, source: str, store_ref
     }
     await db.users.update_one({"id": user_id}, {"$set": {"subscription": sub}})
 
+async def _status_for(user: Dict[str, Any]) -> Dict[str, Any]:
+    """entitlement.compute_status(), using the seller's plan as the admin's
+    dashboard currently has it configured (price, product limit, extras) --
+    see plan_store.py -- rather than plans.py's static built-in defaults."""
+    plan_key = (user.get("subscription") or {}).get("plan", plans.FREE)
+    return entitlement.compute_status(user, await plan_store.live_plan_or_default(db, plan_key))
+
 @api.get("/billing/plans")
 async def billing_plans():
-    return plans.catalogue()
+    return await plan_store.catalogue(db)
 
 @api.get("/billing/me")
 async def billing_me(user=Depends(current_user)):
-    status = entitlement.compute_status(user)
+    status = await _status_for(user)
     # Tells the app whether it's safe to offer the dev-subscribe shortcut
     # below instead of a real store purchase -- see that endpoint's docstring.
     status["dev_mode"] = not config.IS_PRODUCTION
@@ -1483,9 +1502,10 @@ class DevSubscribeRequest(BaseModel):
 
 @api.post("/billing/dev/subscribe")
 async def dev_subscribe(body: DevSubscribeRequest, user=Depends(current_user)):
-    """Instantly grants a plan with no store purchase at all, so the Plans &
-    Billing screen and its enforcement can be tested end-to-end before Apple/
-    Google products exist to purchase for real.
+    """Instantly grants a plan with no payment at all, so the Plans & Billing
+    screen and its enforcement can be tested end-to-end without a real UPI/
+    Stripe payment (or, if IAP is wired back in later, an App Store/Play
+    purchase).
 
     Hard-blocked outside development: this bypasses payment entirely, so it
     must never be reachable once APP_ENV=production, however this endpoint
@@ -1493,11 +1513,11 @@ async def dev_subscribe(body: DevSubscribeRequest, user=Depends(current_user)):
     """
     if config.IS_PRODUCTION:
         raise HTTPException(403, "Not available in production")
-    if body.plan not in plans.PLANS:
-        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PLANS)}")
+    plan = await plan_store.live_plan_or_default(db, body.plan)
+    if body.plan not in await plan_store.catalogue(db, include_inactive=True):
+        raise HTTPException(400, f"Unknown plan: {body.plan}")
 
-    plan = plans.get_plan(body.plan)
-    duration_days = plan["duration_days"] if body.plan == plans.FREE else 365
+    duration_days = plan["duration_days"] if plan.get("is_free") else 365
     period_end_iso = (datetime.now(timezone.utc) + timedelta(days=duration_days)).isoformat()
 
     await _apply_subscription(
@@ -1505,7 +1525,7 @@ async def dev_subscribe(body: DevSubscribeRequest, user=Depends(current_user)):
         product_id=f"dev_{body.plan}", period_end_iso=period_end_iso,
     )
     updated = await db.users.find_one({"id": user["id"]}, {"_id": 0})
-    status = entitlement.compute_status(updated)
+    status = await _status_for(updated)
     status["dev_mode"] = True
     return status
 
@@ -1657,12 +1677,171 @@ async def google_notifications(request: Request):
     )
     return {"ok": True}
 
+# ---------- Admin: plan catalogue ----------
+# See plan_store.py -- plans are DB-backed and admin-editable (price, product
+# limit, free-trial length, extras), and the admin can add entirely new
+# plans here too. These endpoints are the only way to change them; the app
+# and UPI/Stripe billing below always read the live catalogue.
+
+class AdminPlanIn(BaseModel):
+    name: str
+    product_limit: Optional[int] = None
+    duration_days: Optional[int] = None  # only meaningful for the free/trial plan
+    price_inr_month: int = 0
+    price_inr_year: int = 0
+    price_usd_month: float = 0
+    price_usd_year: float = 0
+    extras: List[str] = []
+    is_free: bool = False
+    active: bool = True
+
+@api.get("/admin/plans")
+async def admin_list_plans(s: Dict[str, Any] = Depends(require_admin)):
+    return await plan_store.catalogue(db, include_inactive=True)
+
+@api.post("/admin/plans/{key}")
+async def admin_create_plan(key: str, body: AdminPlanIn, s: Dict[str, Any] = Depends(require_admin)):
+    key = key.strip().lower()
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,29}", key):
+        raise HTTPException(400, "Plan key must start with a letter and use only lowercase letters, digits, or _")
+    await plan_store.ensure_seeded(db)
+    if await db.subscription_plans.find_one({"key": key}):
+        raise HTTPException(400, f"A plan with key {key!r} already exists")
+    if body.is_free and await db.subscription_plans.find_one({"is_free": True}):
+        raise HTTPException(400, "A free/trial plan already exists -- only one is allowed")
+    doc = {**body.dict(), "key": key}
+    await db.subscription_plans.insert_one(doc.copy())
+    return doc
+
+@api.put("/admin/plans/{key}")
+async def admin_update_plan(key: str, body: AdminPlanIn, s: Dict[str, Any] = Depends(require_admin)):
+    existing = await plan_store.get_plan(db, key)
+    if not existing:
+        raise HTTPException(404, "Plan not found")
+    if body.is_free and not existing.get("is_free") and await db.subscription_plans.find_one({"is_free": True, "key": {"$ne": key}}):
+        raise HTTPException(400, "A free/trial plan already exists -- only one is allowed")
+    if existing.get("is_free") and not body.is_free:
+        raise HTTPException(400, "The free/trial plan can't be changed to a paid plan -- create a new plan instead")
+    doc = {**body.dict(), "key": key}
+    await db.subscription_plans.update_one({"key": key}, {"$set": doc})
+    return doc
+
+@api.delete("/admin/plans/{key}")
+async def admin_deactivate_plan(key: str, s: Dict[str, Any] = Depends(require_admin)):
+    """Soft delete: stops the plan being offered for new signups/upgrades,
+    but existing sellers already on it keep their current entitlement
+    (plan_store.live_plan_or_default looks it up regardless of `active`), so
+    deactivating never strands anyone mid-subscription. There is always
+    exactly one free/trial plan, so it can't be deactivated."""
+    existing = await plan_store.get_plan(db, key)
+    if not existing:
+        raise HTTPException(404, "Plan not found")
+    if existing.get("is_free"):
+        raise HTTPException(400, "The free/trial plan can't be deactivated")
+    await db.subscription_plans.update_one({"key": key}, {"$set": {"active": False}})
+    return {"ok": True}
+
+@api.post("/admin/plans/{key}/reactivate")
+async def admin_reactivate_plan(key: str, s: Dict[str, Any] = Depends(require_admin)):
+    res = await db.subscription_plans.update_one({"key": key}, {"$set": {"active": True}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Plan not found")
+    return {"ok": True}
+
+# ---------- Admin: coupons ----------
+# Discounts for the UPI/Stripe billing paths below. Coupons don't touch
+# admin-granted plans (PUT .../subscription / extend) -- those already let
+# the admin set any plan/duration directly, so a coupon there would just be
+# a roundabout way to do the same thing.
+
+class AdminCouponIn(BaseModel):
+    discount_type: str  # "percent" | "fixed_inr" | "fixed_usd"
+    discount_value: float
+    applicable_plans: List[str] = []  # empty = valid for every paid plan
+    max_redemptions: Optional[int] = None  # None = unlimited
+    expires_at: Optional[str] = None  # ISO datetime; None = never
+    active: bool = True
+
+def _normalize_coupon_code(code: str) -> str:
+    return code.strip().upper()
+
+@api.get("/admin/coupons")
+async def admin_list_coupons(s: Dict[str, Any] = Depends(require_admin)):
+    return await db.coupons.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+@api.post("/admin/coupons/{code}")
+async def admin_create_coupon(code: str, body: AdminCouponIn, s: Dict[str, Any] = Depends(require_admin)):
+    code = _normalize_coupon_code(code)
+    if not re.fullmatch(r"[A-Z0-9_-]{3,30}", code):
+        raise HTTPException(400, "Coupon code must be 3-30 chars: letters, digits, _ or -")
+    if body.discount_type not in ("percent", "fixed_inr", "fixed_usd"):
+        raise HTTPException(400, "discount_type must be one of: percent, fixed_inr, fixed_usd")
+    if body.discount_type == "percent" and not (0 < body.discount_value <= 100):
+        raise HTTPException(400, "A percent discount must be between 0 and 100")
+    if body.discount_value <= 0:
+        raise HTTPException(400, "discount_value must be positive")
+    if await db.coupons.find_one({"code": code}):
+        raise HTTPException(400, f"Coupon {code!r} already exists")
+    doc = {**body.dict(), "code": code, "redeemed_count": 0, "created_at": now_iso()}
+    await db.coupons.insert_one(doc.copy())
+    return doc
+
+@api.put("/admin/coupons/{code}")
+async def admin_update_coupon(code: str, body: AdminCouponIn, s: Dict[str, Any] = Depends(require_admin)):
+    code = _normalize_coupon_code(code)
+    existing = await db.coupons.find_one({"code": code}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Coupon not found")
+    if body.discount_type not in ("percent", "fixed_inr", "fixed_usd"):
+        raise HTTPException(400, "discount_type must be one of: percent, fixed_inr, fixed_usd")
+    doc = {**body.dict(), "code": code, "redeemed_count": existing["redeemed_count"], "created_at": existing["created_at"]}
+    await db.coupons.update_one({"code": code}, {"$set": doc})
+    return doc
+
+@api.delete("/admin/coupons/{code}")
+async def admin_delete_coupon(code: str, s: Dict[str, Any] = Depends(require_admin)):
+    """Only removable while unused -- once redeemed at least once, deactivate
+    it instead (PUT with active=false) so the discount a seller already got
+    stays explainable in the coupon's own history."""
+    code = _normalize_coupon_code(code)
+    existing = await db.coupons.find_one({"code": code}, {"_id": 0})
+    if not existing:
+        raise HTTPException(404, "Coupon not found")
+    if existing.get("redeemed_count", 0) > 0:
+        raise HTTPException(400, "This coupon has already been redeemed -- deactivate it instead of deleting it")
+    await db.coupons.delete_one({"code": code})
+    return {"ok": True}
+
+async def _validate_coupon(code: str, plan_key: str) -> Dict[str, Any]:
+    coupon = await db.coupons.find_one({"code": _normalize_coupon_code(code)}, {"_id": 0})
+    if not coupon or not coupon.get("active"):
+        raise HTTPException(400, "Invalid or inactive coupon code")
+    if coupon.get("expires_at") and datetime.now(timezone.utc) >= datetime.fromisoformat(coupon["expires_at"]):
+        raise HTTPException(400, "This coupon has expired")
+    if coupon.get("max_redemptions") is not None and coupon.get("redeemed_count", 0) >= coupon["max_redemptions"]:
+        raise HTTPException(400, "This coupon has reached its redemption limit")
+    applicable = coupon.get("applicable_plans") or []
+    if applicable and plan_key not in applicable:
+        raise HTTPException(400, "This coupon isn't valid for the selected plan")
+    return coupon
+
+def _apply_coupon_discount(amount: float, coupon: Dict[str, Any], currency: str) -> float:
+    if coupon["discount_type"] == "percent":
+        amount = amount * (1 - coupon["discount_value"] / 100)
+    elif coupon["discount_type"] == f"fixed_{currency}":
+        amount = amount - coupon["discount_value"]
+    # A fixed discount in the other currency doesn't apply here -- treated as
+    # not discounting this amount at all, rather than guessing an exchange rate.
+    return max(0, round(amount, 2))
+
+async def _redeem_coupon(code: str) -> None:
+    await db.coupons.update_one({"code": _normalize_coupon_code(code)}, {"$inc": {"redeemed_count": 1}})
+
 # ---------- Billing (alternative outside-app payment methods) ----------
-# Apple/Google IAP above remains the default, required path for a mobile
-# subscription. UPI (India) and Stripe (international) are opt-in
-# alternatives for sellers whose store's own payment method doesn't work
-# well for them -- see payments.py and config.py's "Alternative payment
-# methods" section.
+# UPI (India) and Stripe (international) are the active billing paths for
+# now -- see payments.py, plan_store.py, and config.py's "Alternative
+# payment methods" section. Apple/Google IAP above is kept in the codebase
+# but isn't wired into the app currently.
 
 @api.get("/billing/payment-methods")
 async def billing_payment_methods():
@@ -1671,38 +1850,53 @@ async def billing_payment_methods():
     return {"upi_available": bool(config.UPI_VPA), "stripe_available": config.STRIPE_CONFIGURED}
 
 @api.get("/billing/upi/details")
-async def billing_upi_details(plan: str, user=Depends(current_user)):
-    if plan not in plans.PAID_PLANS:
-        raise HTTPException(400, f"Unknown plan: {plan}. Must be one of {list(plans.PAID_PLANS)}")
+async def billing_upi_details(plan: str, coupon: Optional[str] = None, user=Depends(current_user)):
+    if plan not in await plan_store.paid_plan_keys(db):
+        raise HTTPException(400, f"Unknown plan: {plan}")
+    plan_doc = await plan_store.live_plan_or_default(db, plan)
+    amount_inr = plan_doc["price_inr_year"]
+    applied_coupon = None
+    if coupon:
+        coupon_doc = await _validate_coupon(coupon, plan)
+        amount_inr = _apply_coupon_discount(amount_inr, coupon_doc, "inr")
+        applied_coupon = coupon_doc["code"]
     try:
-        details = payments.upi_payment_details(
-            amount_inr=plans.get_plan(plan)["price_inr_year"],
-            note=f"NowSell {plan} plan",
-        )
+        details = payments.upi_payment_details(amount_inr=amount_inr, note=f"NowSell {plan} plan")
     except ValueError as exc:
         raise HTTPException(400, str(exc))
-    return {**details, "plan": plan}
+    return {**details, "plan": plan, "coupon_applied": applied_coupon, "original_amount_inr": plan_doc["price_inr_year"]}
 
 class UpiPaymentRequestIn(BaseModel):
     plan: str
     utr_ref: str
     screenshot_url: Optional[str] = None
+    coupon_code: Optional[str] = None
 
 @api.post("/billing/upi/request")
 async def submit_upi_payment_request(body: UpiPaymentRequestIn, user=Depends(current_user)):
     """Records a seller's claim to have paid via UPI, for an admin to verify
     and approve from the dashboard -- there is no gateway API to confirm this
     automatically. The plan is only granted once approved (see the admin
-    endpoint below), not on submission."""
-    if body.plan not in plans.PAID_PLANS:
-        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PAID_PLANS)}")
+    endpoint below), not on submission; a coupon's redemption count is only
+    incremented on approval too, so a request nobody ever pays for doesn't
+    consume a limited-use code."""
+    if body.plan not in await plan_store.paid_plan_keys(db):
+        raise HTTPException(400, f"Unknown plan: {body.plan}")
     if not body.utr_ref.strip():
         raise HTTPException(400, "utr_ref is required")
+    plan_doc = await plan_store.live_plan_or_default(db, body.plan)
+    amount_inr = plan_doc["price_inr_year"]
+    coupon_code = None
+    if body.coupon_code:
+        coupon_doc = await _validate_coupon(body.coupon_code, body.plan)
+        amount_inr = _apply_coupon_discount(amount_inr, coupon_doc, "inr")
+        coupon_code = coupon_doc["code"]
     doc = {
         "id": gen_id(),
         "seller_id": user["id"],
         "plan": body.plan,
-        "amount_inr": plans.get_plan(body.plan)["price_inr_year"],
+        "amount_inr": amount_inr,
+        "coupon_code": coupon_code,
         "utr_ref": body.utr_ref.strip(),
         "screenshot_url": body.screenshot_url,
         "status": "pending",
@@ -1746,6 +1940,8 @@ async def admin_approve_payment_request(request_id: str, s: Dict[str, Any] = Dep
         req["seller_id"], plan=req["plan"], source="upi", store_ref=f"upi-{request_id}",
         product_id=f"upi_{req['plan']}", period_end_iso=period_end_iso,
     )
+    if req.get("coupon_code"):
+        await _redeem_coupon(req["coupon_code"])
     await db.payment_requests.update_one(
         {"id": request_id},
         {"$set": {"status": "approved", "reviewed_at": now_iso(), "reviewed_by": "admin"}},
@@ -1764,21 +1960,29 @@ async def admin_reject_payment_request(request_id: str, s: Dict[str, Any] = Depe
 
 class StripeCheckoutRequest(BaseModel):
     plan: str
+    coupon_code: Optional[str] = None
 
 @api.post("/billing/stripe/checkout")
 async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, user=Depends(current_user)):
     if not config.STRIPE_CONFIGURED:
         raise HTTPException(400, "Stripe is not configured")
-    if body.plan not in plans.PAID_PLANS:
-        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PAID_PLANS)}")
-    plan = plans.get_plan(body.plan)
+    if body.plan not in await plan_store.paid_plan_keys(db):
+        raise HTTPException(400, f"Unknown plan: {body.plan}")
+    plan = await plan_store.live_plan_or_default(db, body.plan)
+    price_usd_year = plan["price_usd_year"]
+    coupon_code = None
+    if body.coupon_code:
+        coupon_doc = await _validate_coupon(body.coupon_code, body.plan)
+        price_usd_year = _apply_coupon_discount(price_usd_year, coupon_doc, "usd")
+        coupon_code = coupon_doc["code"]
     base = _absolute_url(request, "/api/billing/stripe")
     try:
         checkout_url = payments.create_checkout_session(
             plan=body.plan,
             plan_name=plan["name"],
-            price_usd_year=plan["price_usd_year"],
+            price_usd_year=price_usd_year,
             seller_id=user["id"],
+            coupon_code=coupon_code,
             success_url=f"{base}/success",
             cancel_url=f"{base}/cancel",
         )
@@ -1816,12 +2020,14 @@ async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Hea
         metadata = session.get("metadata") or {}
         plan_key = metadata.get("plan")
         seller_id = metadata.get("seller_id")
-        if plan_key in plans.PAID_PLANS and seller_id:
+        if plan_key and seller_id:
             period_end_iso = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
             await _apply_subscription(
                 seller_id, plan=plan_key, source="stripe", store_ref=session["id"],
                 product_id=f"stripe_{plan_key}", period_end_iso=period_end_iso,
             )
+            if metadata.get("coupon_code"):
+                await _redeem_coupon(metadata["coupon_code"])
         else:
             logger.warning(f"stripe checkout.session.completed with incomplete metadata: {metadata}")
     return {"ok": True}
@@ -1964,6 +2170,7 @@ async def on_startup():
         if cleaned != urls:
             await db.products.update_one({"id": p["id"]}, {"$set": {"image_urls": cleaned}})
     await get_settings()
+    await plan_store.ensure_seeded(db)
     logger.info("Startup complete")
 
 @app.on_event("shutdown")

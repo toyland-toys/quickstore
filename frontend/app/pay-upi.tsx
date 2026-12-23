@@ -18,7 +18,7 @@ import { notify } from '@/src/utils/alert';
  * app/admin-payments.tsx), which is what actually grants the plan. */
 export default function PayUpi() {
   const router = useRouter();
-  const { plan } = useLocalSearchParams<{ plan: string }>();
+  const { plan, coupon: couponParam } = useLocalSearchParams<{ plan: string; coupon?: string }>();
   const [details, setDetails] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [utrRef, setUtrRef] = useState('');
@@ -26,19 +26,45 @@ export default function PayUpi() {
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (coupon?: string) => {
     setLoading(true);
     try {
-      setDetails(await api(`/billing/upi/details?plan=${encodeURIComponent(plan)}`));
+      const qs = coupon ? `&coupon=${encodeURIComponent(coupon)}` : '';
+      setDetails(await api(`/billing/upi/details?plan=${encodeURIComponent(plan)}${qs}`));
+      setCouponError(null);
     } catch (e: any) {
-      notify('Could not load UPI details', e.message);
+      if (coupon) {
+        setCouponError(e.message);
+        // Fall back to the undiscounted amount rather than leaving the page
+        // with nothing to show -- a bad/expired coupon shouldn't block paying.
+        try {
+          setDetails(await api(`/billing/upi/details?plan=${encodeURIComponent(plan)}`));
+        } catch (e2: any) {
+          notify('Could not load UPI details', e2.message);
+        }
+      } else {
+        notify('Could not load UPI details', e.message);
+      }
     } finally {
       setLoading(false);
     }
   }, [plan]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(couponParam || undefined); }, [load, couponParam]));
+
+  const applyCoupon = async () => {
+    if (!couponInput.trim()) return;
+    setApplyingCoupon(true);
+    try {
+      await load(couponInput.trim());
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
 
   const openUpiApp = () => {
     if (details?.upi_link) Linking.openURL(details.upi_link).catch(() => {});
@@ -58,7 +84,10 @@ export default function PayUpi() {
     if (!utrRef.trim()) { notify('Missing info', 'Enter the UPI transaction reference (UTR) from your payment app'); return; }
     try {
       setSubmitting(true);
-      await api('/billing/upi/request', { method: 'POST', body: { plan, utr_ref: utrRef.trim(), screenshot_url: screenshotUrl } });
+      await api('/billing/upi/request', {
+        method: 'POST',
+        body: { plan, utr_ref: utrRef.trim(), screenshot_url: screenshotUrl, coupon_code: details?.coupon_applied || null },
+      });
       setSubmitted(true);
     } catch (e: any) {
       notify('Could not submit', e.message);
@@ -97,12 +126,33 @@ export default function PayUpi() {
           <>
             <View style={styles.card}>
               <Text style={styles.amountLabel}>Amount to pay</Text>
+              {details.coupon_applied ? (
+                <Text style={styles.strikeAmount}>₹{details.original_amount_inr.toLocaleString('en-IN')}</Text>
+              ) : null}
               <Text style={styles.amount}>₹{details.amount_inr.toLocaleString('en-IN')}</Text>
+              {details.coupon_applied ? (
+                <Text style={styles.couponApplied}>Coupon {details.coupon_applied} applied</Text>
+              ) : null}
               <Text style={styles.sub}>Pay to</Text>
               <Text style={styles.vpa}>{details.vpa}</Text>
               <Text style={styles.sub}>{details.payee_name}</Text>
               <PrimaryButton testID="pay-upi-open-app" title="Open UPI app to pay" onPress={openUpiApp} />
             </View>
+
+            {!details.coupon_applied && (
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+                <View style={{ flex: 1 }}>
+                  <FormField
+                    testID="pay-upi-coupon-input" placeholder="Coupon code (optional)"
+                    value={couponInput} onChangeText={setCouponInput} autoCapitalize="characters"
+                    error={couponError || undefined}
+                  />
+                </View>
+                <Pressable testID="pay-upi-apply-coupon" onPress={applyCoupon} style={styles.applyCouponBtn} disabled={applyingCoupon}>
+                  {applyingCoupon ? <ActivityIndicator color={theme.color.brand} /> : <Text style={styles.applyCouponText}>Apply</Text>}
+                </Pressable>
+              </View>
+            )}
 
             <Text style={styles.sectionTitle}>After paying</Text>
             <Text style={styles.helper}>
@@ -142,6 +192,10 @@ const styles = StyleSheet.create({
   card: { backgroundColor: theme.color.surfaceSecondary, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.color.border, marginBottom: 20 },
   amountLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
   amount: { fontSize: 28, fontWeight: '700', marginTop: 2, marginBottom: 12 },
+  strikeAmount: { fontSize: 15, color: theme.color.onSurfaceMuted, textDecorationLine: 'line-through', marginTop: 2 },
+  couponApplied: { fontSize: 12, color: theme.color.success, fontWeight: '600', marginTop: -8, marginBottom: 12 },
+  applyCouponBtn: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 18, borderRadius: theme.radius.md, backgroundColor: theme.color.brandTertiary, height: 50 },
+  applyCouponText: { color: theme.color.brand, fontWeight: '700', fontSize: 13 },
   sub: { fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: 6 },
   vpa: { fontSize: 16, fontWeight: '700', marginBottom: 12 },
   sectionTitle: { fontSize: 14, fontWeight: '700', marginBottom: 6 },

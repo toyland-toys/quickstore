@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
+import { FormField } from '@/src/components/FormField';
 
 type PlanKey = 'free' | 'standard' | 'business' | 'enterprise';
 
@@ -35,6 +36,7 @@ export default function PlansBilling() {
     upi_available: false, stripe_available: false,
   });
   const [stripeLoading, setStripeLoading] = useState<PlanKey | null>(null);
+  const [couponCode, setCouponCode] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -83,7 +85,10 @@ export default function PlansBilling() {
   const payViaStripe = async (planKey: PlanKey) => {
     setStripeLoading(planKey);
     try {
-      const res: any = await api('/billing/stripe/checkout', { method: 'POST', body: { plan: planKey } });
+      const res: any = await api('/billing/stripe/checkout', {
+        method: 'POST',
+        body: { plan: planKey, coupon_code: couponCode.trim() || null },
+      });
       Linking.openURL(res.checkout_url).catch(() => notify('Could not open checkout', 'Try again in a browser.'));
     } catch (e: any) {
       notify('Could not start checkout', e.message);
@@ -134,6 +139,19 @@ export default function PlansBilling() {
               {current.product_limit ? `Up to ${current.product_limit} products` : 'Unlimited products'}
             </Text>
           )}
+        </View>
+      ) : null}
+
+      {(paymentMethods.upi_available || paymentMethods.stripe_available) ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <FormField
+            testID="plans-coupon-input"
+            label="Have a coupon code?"
+            placeholder="Optional -- applies to UPI/card payment below"
+            value={couponCode}
+            onChangeText={setCouponCode}
+            autoCapitalize="characters"
+          />
         </View>
       ) : null}
 
@@ -197,7 +215,7 @@ export default function PlansBilling() {
                       <Pressable
                         testID={`pay-upi-${key}`}
                         style={styles.altPayBtn}
-                        onPress={() => router.push({ pathname: '/pay-upi', params: { plan: key } })}
+                        onPress={() => router.push({ pathname: '/pay-upi', params: { plan: key, coupon: couponCode.trim() || undefined } })}
                       >
                         <Text style={styles.altPayBtnText}>UPI (India)</Text>
                       </Pressable>

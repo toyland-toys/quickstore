@@ -79,6 +79,24 @@ export default function Admin() {
               <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
             </Pressable>
             <View style={{ height: 12 }} />
+            <Pressable testID="admin-plans-btn" onPress={() => router.push('/admin-plans')} style={styles.card}>
+              <Ionicons name="layers-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Plans</Text>
+                <Text style={styles.cardSub}>Edit pricing, limits, free trial length, or add a new plan</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+            <View style={{ height: 12 }} />
+            <Pressable testID="admin-coupons-btn" onPress={() => router.push('/admin-coupons')} style={styles.card}>
+              <Ionicons name="pricetag-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Coupons</Text>
+                <Text style={styles.cardSub}>Create discount codes for UPI and Stripe payments</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+            <View style={{ height: 12 }} />
             <Pressable testID="admin-payments-btn" onPress={() => router.push('/admin-payments')} style={styles.card}>
               <Ionicons name="cash-outline" size={22} color={theme.color.brand} />
               <View style={{ flex: 1, marginLeft: 12 }}>

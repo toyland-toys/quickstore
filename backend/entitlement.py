@@ -27,9 +27,15 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def new_free_trial_subscription() -> Dict[str, Any]:
-    """The subscription sub-document a brand-new user is enrolled with."""
-    period_end = datetime.now(timezone.utc) + timedelta(days=plans.get_plan(plans.FREE)["duration_days"])
+def new_free_trial_subscription(duration_days: Optional[int] = None) -> Dict[str, Any]:
+    """The subscription sub-document a brand-new user is enrolled with.
+
+    `duration_days` lets the caller pass the admin-editable free plan's
+    current trial length (see plan_store.py); omitting it falls back to
+    plans.py's built-in default."""
+    if duration_days is None:
+        duration_days = plans.get_plan(plans.FREE)["duration_days"]
+    period_end = datetime.now(timezone.utc) + timedelta(days=duration_days)
     return {
         "plan": plans.FREE,
         "status": ACTIVE,
@@ -49,13 +55,19 @@ def _period_end(sub: Dict[str, Any]) -> Optional[datetime]:
     return datetime.fromisoformat(raw)
 
 
-def compute_status(user: Dict[str, Any]) -> Dict[str, Any]:
+def compute_status(user: Dict[str, Any], plan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The live entitlement for a user: active plan, whether it's usable right
     now, and how many days are left (free trial only -- paid plans don't show
-    a countdown, renewal is store-managed)."""
+    a countdown, renewal is store-managed).
+
+    `plan` lets a caller pass the seller's admin-editable plan dict (see
+    plan_store.py) so product_limit/extras/plan_name reflect any changes an
+    admin made after the plan catalogue was last static. Omitting it falls
+    back to plans.py's built-in defaults, for callers with no DB handle."""
     sub = user.get("subscription") or new_free_trial_subscription()
     plan_key = sub.get("plan", plans.FREE)
-    plan = plans.get_plan(plan_key)
+    if plan is None:
+        plan = plans.get_plan(plan_key)
 
     period_end = _period_end(sub)
     now = datetime.now(timezone.utc)
