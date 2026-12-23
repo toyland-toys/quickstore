@@ -78,6 +78,16 @@ export default function Settings() {
         </Pressable>
 
         <View style={{ height: 12 }} />
+        <Pressable testID="settings-custom-domain-btn" onPress={() => router.push('/custom-domain')} style={styles.card}>
+          <Ionicons name="globe-outline" size={22} color={theme.color.brand} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.cardTitle}>Custom domain</Text>
+            <Text style={styles.cardSub}>Use your own domain instead of a NowSell handle (Enterprise)</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+        </Pressable>
+
+        <View style={{ height: 12 }} />
         <Pressable testID="settings-support-btn" onPress={() => router.push('/support')} style={styles.card}>
           <Ionicons name="help-buoy-outline" size={22} color={theme.color.brand} />
           <View style={{ flex: 1, marginLeft: 12 }}>

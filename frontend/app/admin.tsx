@@ -97,6 +97,15 @@ export default function Admin() {
               <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
             </Pressable>
             <View style={{ height: 12 }} />
+            <Pressable testID="admin-domains-btn" onPress={() => router.push('/admin-domains')} style={styles.card}>
+              <Ionicons name="globe-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Custom domains</Text>
+                <Text style={styles.cardSub}>Review Enterprise sellers&apos; domain mapping requests</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+            <View style={{ height: 12 }} />
             <Pressable testID="admin-payment-settings-btn" onPress={() => router.push('/admin-payment-settings')} style={styles.card}>
               <Ionicons name="card-outline" size={22} color={theme.color.brand} />
               <View style={{ flex: 1, marginLeft: 12 }}>

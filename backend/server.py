@@ -250,10 +250,10 @@ class HandleClaim(BaseModel):
 # falls back to the seller-storefront lookup for anything not on this list.
 # Kept in sync with frontend/nginx.conf's own copy of this same list by hand.
 RESERVED_HANDLES = {
-    "admin", "admin-coupons", "admin-payment-settings", "admin-payments", "admin-plans", "admin-sellers",
-    "admin-settings", "basic-details", "change-pin", "groups", "metal-rates", "pay-upi", "pin-lock",
-    "plans-billing", "product-types", "settings", "storefront-preview", "support", "team-access",
-    "team-join", "visitors", "catalog", "orders", "store",
+    "admin", "admin-coupons", "admin-domains", "admin-payment-settings", "admin-payments", "admin-plans",
+    "admin-sellers", "admin-settings", "basic-details", "change-pin", "custom-domain", "groups",
+    "metal-rates", "pay-upi", "pin-lock", "plans-billing", "product-types", "settings",
+    "storefront-preview", "support", "team-access", "team-join", "visitors", "catalog", "orders", "store",
 }
 
 class ShopCustomization(BaseModel):
@@ -546,6 +546,7 @@ async def me(user=Depends(current_user)):
         "subscription": await _status_for(user),
         "metal_rates": user.get("metal_rates") or {"gold_per_gram": 0, "silver_per_gram": 0},
         "enabled_product_types": product_types.available_types_for(user.get("enabled_product_types")),
+        "custom_domain": user.get("custom_domain"),
     }
 
 @api.get("/support")
@@ -558,6 +559,82 @@ async def support_contact(user=Depends(current_user)):
         "whatsapp_number": contact["whatsapp_number"] or None,
         "email": contact["email"] or None,
     }
+
+# ---------- Custom domain requests (Enterprise) ----------
+# Mapping a seller's own domain (e.g. www.zeetoys.com) onto their storefront
+# needs real DNS changes on the seller's side and a Cloud Run domain mapping
+# on ours -- not something that can be automated end to end for a handful of
+# Enterprise customers. This just tracks the request and its status; the
+# actual DNS/Cloud Run steps are manual (see the instructions the admin
+# screen shows) and, once done, an admin marks the request Active here.
+#
+# Note: this records which domain belongs to which seller (custom_domain on
+# the user doc) but does not by itself make the storefront *respond* on that
+# domain -- that needs the app to resolve a seller from the request's Host
+# header, which is a separate routing change, not yet built.
+
+_DOMAIN_RE = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
+
+def _normalize_domain(raw: str) -> str:
+    d = raw.strip().lower()
+    d = re.sub(r"^[a-z]+://", "", d)
+    d = d.split("/")[0]
+    return d.rstrip(".")
+
+class DomainRequestIn(BaseModel):
+    domain: str
+    note: Optional[str] = None
+
+@api.post("/domain-requests")
+async def create_domain_request(body: DomainRequestIn, user=Depends(current_user)):
+    status = await _status_for(user)
+    if "custom_domain" not in status["extras"]:
+        raise HTTPException(402, "Custom domains are an Enterprise feature. Upgrade from Plans & Billing to request one.")
+    domain = _normalize_domain(body.domain)
+    if not _DOMAIN_RE.match(domain):
+        raise HTTPException(400, "Enter a valid domain, e.g. www.zeetoys.com")
+    existing_open = await db.domain_requests.find_one(
+        {"seller_id": user["id"], "status": {"$in": ["pending", "active"]}}, {"_id": 0}
+    )
+    if existing_open:
+        raise HTTPException(
+            400, f"You already have a {existing_open['status']} request for {existing_open['domain']}. "
+            "Remove it first before requesting a different domain.",
+        )
+    taken = await db.domain_requests.find_one({"domain": domain, "status": "active"}, {"_id": 0})
+    if taken:
+        raise HTTPException(400, "This domain is already mapped to another store")
+    doc = {
+        "id": gen_id(),
+        "seller_id": user["id"],
+        "domain": domain,
+        "note": (body.note or "").strip() or None,
+        "status": "pending",
+        "admin_notes": None,
+        "created_at": now_iso(),
+        "resolved_at": None,
+        "removed_at": None,
+    }
+    await db.domain_requests.insert_one(dict(doc))
+    return doc
+
+@api.get("/domain-requests/mine")
+async def my_domain_requests(user=Depends(current_user)):
+    cursor = db.domain_requests.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1)
+    return await cursor.to_list(50)
+
+@api.delete("/domain-requests/{request_id}")
+async def cancel_domain_request(request_id: str, user=Depends(current_user)):
+    """Lets a seller withdraw their own still-pending request (e.g. they
+    made a typo) -- once it's active, only an admin can remove a live
+    mapping (see /admin/domain-requests/{id}/remove)."""
+    res = await db.domain_requests.update_one(
+        {"id": request_id, "seller_id": user["id"], "status": "pending"},
+        {"$set": {"status": "removed", "removed_at": now_iso()}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "No pending request found to cancel")
+    return {"ok": True}
 
 @api.put("/me/shop")
 async def update_shop(body: ShopCustomization, user=Depends(current_user)):
@@ -1350,6 +1427,71 @@ async def admin_update_support_settings(body: AdminSupportSettingsUpdate, s: Dic
     if update:
         await db.settings.update_one({"id": "global"}, {"$set": update})
     return _support_settings(await get_settings())
+
+@api.get("/admin/domain-requests")
+async def admin_list_domain_requests(status: Optional[str] = None, s: Dict[str, Any] = Depends(require_admin)):
+    query: Dict[str, Any] = {"status": status} if status else {}
+    cursor = db.domain_requests.find(query, {"_id": 0}).sort("created_at", -1)
+    requests = await cursor.to_list(200)
+    seller_ids = list({r["seller_id"] for r in requests})
+    sellers = await db.users.find(
+        {"id": {"$in": seller_ids}}, {"_id": 0, "id": 1, "mobile_number": 1, "handle": 1}
+    ).to_list(len(seller_ids))
+    seller_by_id = {s["id"]: s for s in sellers}
+    for r in requests:
+        seller = seller_by_id.get(r["seller_id"])
+        r["seller_mobile_number"] = seller["mobile_number"] if seller else None
+        r["seller_handle"] = seller.get("handle") if seller else None
+    return requests
+
+class AdminDomainRequestAction(BaseModel):
+    admin_notes: Optional[str] = None
+
+@api.post("/admin/domain-requests/{request_id}/activate")
+async def admin_activate_domain_request(request_id: str, body: AdminDomainRequestAction, s: Dict[str, Any] = Depends(require_admin)):
+    """Call once the DNS records are in place and `gcloud run domain-mappings
+    describe` shows the mapping as Ready -- records the domain against the
+    seller's account. Does not itself configure DNS or Cloud Run; see the
+    admin screen's instructions for those manual steps."""
+    req = await db.domain_requests.find_one({"id": request_id}, {"_id": 0})
+    if not req:
+        raise HTTPException(404, "Domain request not found")
+    if req["status"] != "pending":
+        raise HTTPException(400, f"Request is already {req['status']}")
+    update: Dict[str, Any] = {"status": "active", "resolved_at": now_iso()}
+    if body.admin_notes is not None:
+        update["admin_notes"] = body.admin_notes.strip() or None
+    await db.domain_requests.update_one({"id": request_id}, {"$set": update})
+    await db.users.update_one({"id": req["seller_id"]}, {"$set": {"custom_domain": req["domain"]}})
+    return {"ok": True}
+
+@api.post("/admin/domain-requests/{request_id}/reject")
+async def admin_reject_domain_request(request_id: str, body: AdminDomainRequestAction, s: Dict[str, Any] = Depends(require_admin)):
+    update: Dict[str, Any] = {"status": "rejected", "resolved_at": now_iso()}
+    if body.admin_notes is not None:
+        update["admin_notes"] = body.admin_notes.strip() or None
+    res = await db.domain_requests.update_one({"id": request_id, "status": "pending"}, {"$set": update})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Pending domain request not found")
+    return {"ok": True}
+
+@api.post("/admin/domain-requests/{request_id}/remove")
+async def admin_remove_domain_mapping(request_id: str, body: AdminDomainRequestAction, s: Dict[str, Any] = Depends(require_admin)):
+    """Tears down a previously-activated mapping -- e.g. the seller cancelled,
+    or the domain stopped resolving. Only clears the user's custom_domain if
+    it still matches this request's domain, so removing a stale/superseded
+    request never clobbers a newer active mapping."""
+    req = await db.domain_requests.find_one({"id": request_id}, {"_id": 0})
+    if not req:
+        raise HTTPException(404, "Domain request not found")
+    if req["status"] != "active":
+        raise HTTPException(400, f"Only an active mapping can be removed (this one is {req['status']})")
+    update: Dict[str, Any] = {"status": "removed", "removed_at": now_iso()}
+    if body.admin_notes is not None:
+        update["admin_notes"] = body.admin_notes.strip() or None
+    await db.domain_requests.update_one({"id": request_id}, {"$set": update})
+    await db.users.update_one({"id": req["seller_id"], "custom_domain": req["domain"]}, {"$set": {"custom_domain": None}})
+    return {"ok": True}
 
 # ---------- Admin: seller management ----------
 def _extract_storage_key(image_url: Optional[str]) -> Optional[str]:
