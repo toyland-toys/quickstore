@@ -51,8 +51,13 @@ export function ProductForm({ mode }: Props) {
       const [g, me, cat]: any = await Promise.all([api('/groups'), api('/me'), api('/product-types', { auth: false })]);
       setGroups(g);
       setMetalRates(me.metal_rates);
-      setEnabledTypes(me.enabled_product_types || ['default']);
+      const enabled: string[] = me.enabled_product_types || ['default'];
+      setEnabledTypes(enabled);
       setCatalogue(cat);
+      if (mode !== 'edit') {
+        const nonDefault = enabled.filter(t => t !== 'default');
+        setProductType(nonDefault.length === 1 ? nonDefault[0] : 'default');
+      }
       if (mode === 'edit' && id) {
         try {
           const p: any = await api(`/products/${id}`);
