@@ -156,6 +156,30 @@ GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = _str("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON")
 GOOGLE_PLAY_CONFIGURED = bool(GOOGLE_PLAY_PACKAGE_NAME and GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)
 
 # --------------------------------------------------------------------------
+# Alternative payment methods (outside the app)
+# --------------------------------------------------------------------------
+# Apple/Google in-app purchase above stays the default, required path for a
+# mobile subscription. These two are optional extras for sellers whose
+# store's own IAP payment method doesn't work for them (common in markets
+# where cards-on-file with the app stores are inconsistent) -- never the
+# only way to pay, and never presented inside the app store listing flow.
+#
+# UPI (India): no payment-gateway API, verified manually. A seller pays this
+# VPA directly from any UPI app and submits the transaction reference; an
+# admin approves it from the dashboard, which is enough for a small seller
+# base without taking on a gateway integration and its fees.
+UPI_VPA = _str("UPI_VPA")  # e.g. "yourteam@okhdfcbank" -- unset disables this option
+UPI_PAYEE_NAME = _str("UPI_PAYEE_NAME", "NowSell")
+
+# Stripe (international): fully automated via Checkout + webhook, no manual
+# approval needed. STRIPE_WEBHOOK_SECRET is the signing secret for the
+# specific webhook endpoint configured in the Stripe dashboard pointing at
+# POST /api/billing/stripe/webhook.
+STRIPE_SECRET_KEY = _str("STRIPE_SECRET_KEY")
+STRIPE_WEBHOOK_SECRET = _str("STRIPE_WEBHOOK_SECRET")
+STRIPE_CONFIGURED = bool(STRIPE_SECRET_KEY)
+
+# --------------------------------------------------------------------------
 # Admin (app-owner) panel login
 # --------------------------------------------------------------------------
 # Guards the /admin/* endpoints -- not a seller's own app-open PIN (that's a

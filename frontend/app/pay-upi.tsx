@@ -1,0 +1,154 @@
+import React, { useCallback, useState } from 'react';
+import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { theme } from '@/src/theme';
+import { api } from '@/src/api/client';
+import { FormField } from '@/src/components/FormField';
+import { PrimaryButton } from '@/src/components/PrimaryButton';
+import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
+import { notify } from '@/src/utils/alert';
+
+/** Manual UPI payment for Indian sellers: Apple/Google IAP is still the
+ * default way to pay, this is an opt-in alternative for sellers whose store
+ * payment method isn't working. There is no gateway API to confirm UPI
+ * automatically, so the seller pays the shown VPA directly and submits a
+ * reference here; an admin approves it from the dashboard (see
+ * app/admin-payments.tsx), which is what actually grants the plan. */
+export default function PayUpi() {
+  const router = useRouter();
+  const { plan } = useLocalSearchParams<{ plan: string }>();
+  const [details, setDetails] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [utrRef, setUtrRef] = useState('');
+  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setDetails(await api(`/billing/upi/details?plan=${encodeURIComponent(plan)}`));
+    } catch (e: any) {
+      notify('Could not load UPI details', e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [plan]);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const openUpiApp = () => {
+    if (details?.upi_link) Linking.openURL(details.upi_link).catch(() => {});
+  };
+
+  const attachScreenshot = async () => {
+    try {
+      setUploading(true);
+      const url = await pickAndUploadImage();
+      if (url) setScreenshotUrl(url);
+    } catch (e: any) {
+      notify('Upload failed', e.message);
+    } finally { setUploading(false); }
+  };
+
+  const submit = async () => {
+    if (!utrRef.trim()) { notify('Missing info', 'Enter the UPI transaction reference (UTR) from your payment app'); return; }
+    try {
+      setSubmitting(true);
+      await api('/billing/upi/request', { method: 'POST', body: { plan, utr_ref: utrRef.trim(), screenshot_url: screenshotUrl } });
+      setSubmitted(true);
+    } catch (e: any) {
+      notify('Could not submit', e.message);
+    } finally { setSubmitting(false); }
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={theme.color.brand} /></View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <View style={styles.header}>
+        <Pressable testID="pay-upi-back" onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
+        </Pressable>
+        <Text style={styles.title}>Pay via UPI</Text>
+        <View style={{ width: 26 }} />
+      </View>
+
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
+        {submitted ? (
+          <View style={styles.pendingCard}>
+            <Ionicons name="time-outline" size={32} color={theme.color.brand} />
+            <Text style={styles.pendingTitle}>Submitted for review</Text>
+            <Text style={styles.pendingText}>
+              We&apos;ll verify your payment and activate your plan shortly. You can check back on Plans & Billing.
+            </Text>
+            <PrimaryButton testID="pay-upi-done" title="Back to Plans & Billing" onPress={() => router.back()} />
+          </View>
+        ) : details ? (
+          <>
+            <View style={styles.card}>
+              <Text style={styles.amountLabel}>Amount to pay</Text>
+              <Text style={styles.amount}>₹{details.amount_inr.toLocaleString('en-IN')}</Text>
+              <Text style={styles.sub}>Pay to</Text>
+              <Text style={styles.vpa}>{details.vpa}</Text>
+              <Text style={styles.sub}>{details.payee_name}</Text>
+              <PrimaryButton testID="pay-upi-open-app" title="Open UPI app to pay" onPress={openUpiApp} />
+            </View>
+
+            <Text style={styles.sectionTitle}>After paying</Text>
+            <Text style={styles.helper}>
+              Enter the UPI transaction reference (UTR) number shown in your payment app, so we can match it to your
+              payment. You can also attach a screenshot.
+            </Text>
+            <FormField
+              testID="pay-upi-utr-input"
+              label="UPI transaction reference (UTR)"
+              placeholder="e.g. 412345678901"
+              value={utrRef}
+              onChangeText={setUtrRef}
+            />
+            <Pressable testID="pay-upi-attach-screenshot" onPress={attachScreenshot} style={styles.attachBtn} disabled={uploading}>
+              {uploading ? (
+                <ActivityIndicator color={theme.color.brand} />
+              ) : (
+                <>
+                  <Ionicons name={screenshotUrl ? 'checkmark-circle' : 'image-outline'} size={18} color={theme.color.brand} />
+                  <Text style={styles.attachBtnText}>{screenshotUrl ? 'Screenshot attached' : 'Attach payment screenshot (optional)'}</Text>
+                </>
+              )}
+            </Pressable>
+            <View style={{ height: 16 }} />
+            <PrimaryButton testID="pay-upi-submit" title="Submit for verification" onPress={submit} loading={submitting} />
+          </>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: theme.color.surface },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
+  title: { fontSize: 17, fontWeight: '700' },
+  card: { backgroundColor: theme.color.surfaceSecondary, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.color.border, marginBottom: 20 },
+  amountLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
+  amount: { fontSize: 28, fontWeight: '700', marginTop: 2, marginBottom: 12 },
+  sub: { fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: 6 },
+  vpa: { fontSize: 16, fontWeight: '700', marginBottom: 12 },
+  sectionTitle: { fontSize: 14, fontWeight: '700', marginBottom: 6 },
+  helper: { color: theme.color.onSurfaceMuted, fontSize: 12, marginBottom: 14 },
+  attachBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 },
+  attachBtnText: { color: theme.color.brand, fontWeight: '600', fontSize: 13 },
+  pendingCard: { alignItems: 'center', padding: 24, gap: 10 },
+  pendingTitle: { fontSize: 17, fontWeight: '700' },
+  pendingText: { color: theme.color.onSurfaceMuted, fontSize: 13, textAlign: 'center', marginBottom: 10 },
+});

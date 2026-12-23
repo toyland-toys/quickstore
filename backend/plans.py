@@ -32,6 +32,11 @@ PAID_PLANS = (STANDARD, BUSINESS, ENTERPRISE)
 # product_limit=None means unlimited. price_inr_month is the per-month figure
 # shown to the seller; billing itself is always the annual total (no monthly
 # subscription product exists), shown alongside it in the UI.
+#
+# price_usd_month/price_usd_year are simple, round-number USD equivalents --
+# not a currency conversion of the INR price -- used only by the optional
+# Stripe checkout for international sellers (see payments.py). UPI payments
+# always use the INR figures, since UPI only exists in India.
 PLANS: Dict[str, Dict[str, Any]] = {
     FREE: {
         "name": "Free Trial",
@@ -39,6 +44,8 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "duration_days": config.FREE_TRIAL_DAYS,
         "price_inr_month": 0,
         "price_inr_year": 0,
+        "price_usd_month": 0,
+        "price_usd_year": 0,
         "extras": [],
     },
     STANDARD: {
@@ -47,6 +54,8 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "duration_days": None,
         "price_inr_month": 299,
         "price_inr_year": 299 * 12,
+        "price_usd_month": 4,
+        "price_usd_year": 4 * 12,
         "extras": [],
     },
     BUSINESS: {
@@ -55,6 +64,8 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "duration_days": None,
         "price_inr_month": 490,
         "price_inr_year": 490 * 12,
+        "price_usd_month": 7,
+        "price_usd_year": 7 * 12,
         # Limited analytics: see ANALYTICS_VISITOR_LIMIT in server.py.
         "extras": ["visitor_analytics"],
     },
@@ -64,6 +75,8 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "duration_days": None,
         "price_inr_month": 1190,
         "price_inr_year": 1190 * 12,
+        "price_usd_month": 15,
+        "price_usd_year": 15 * 12,
         "extras": ["visitor_analytics", "custom_domain", "priority_support"],
     },
 }

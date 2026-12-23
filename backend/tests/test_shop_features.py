@@ -461,3 +461,149 @@ class TestProductTypes:
         for key in ("default", "jewellery", "clothing", "footwear", "electronics",
                     "toys_games", "beauty_care", "groceries_food", "home_furniture", "books_stationery"):
             assert key in body, key
+
+
+def _admin_headers():
+    return {"x-admin-pin": "0000"}
+
+
+class TestAlternativePayments:
+    """UPI (manual, India) and Stripe (automated, international) sit beside
+    Apple/Google IAP, which stays the default/required mobile purchase path
+    -- these only cover sellers for whom that store payment method doesn't
+    work. See backend/payments.py and config.py's "Alternative payment
+    methods" section."""
+
+    def test_payment_methods_reports_what_is_configured(self, client, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPI_VPA", "")
+        monkeypatch.setattr(config, "STRIPE_CONFIGURED", False)
+        r = client.get("/api/billing/payment-methods")
+        assert r.json() == {"upi_available": False, "stripe_available": False}
+
+        monkeypatch.setattr(config, "UPI_VPA", "team@okaxis")
+        r = client.get("/api/billing/payment-methods")
+        assert r.json() == {"upi_available": True, "stripe_available": False}
+
+    def test_upi_details_require_upi_configured(self, client, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPI_VPA", "")
+        body = _signup(client, "+917001000040")
+        headers = _auth(body["token"])
+        r = client.get("/api/billing/upi/details", params={"plan": "standard"}, headers=headers)
+        assert r.status_code == 400
+
+    def test_upi_details_give_the_annual_amount_and_a_upi_link(self, client, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPI_VPA", "team@okaxis")
+        body = _signup(client, "+917001000041")
+        headers = _auth(body["token"])
+        r = client.get("/api/billing/upi/details", params={"plan": "business"}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["amount_inr"] == 490 * 12
+        assert r.json()["upi_link"].startswith("upi://pay?")
+
+    def test_upi_details_rejects_free_plan(self, client, monkeypatch):
+        import config
+        monkeypatch.setattr(config, "UPI_VPA", "team@okaxis")
+        body = _signup(client, "+917001000042")
+        headers = _auth(body["token"])
+        r = client.get("/api/billing/upi/details", params={"plan": "free"}, headers=headers)
+        assert r.status_code == 400
+
+    def test_upi_request_then_admin_approve_grants_the_plan(self, client):
+        body = _signup(client, "+917001000043")
+        headers = _auth(body["token"])
+        r = client.post("/api/billing/upi/request", json={"plan": "standard", "utr_ref": "UTR001"}, headers=headers)
+        assert r.status_code == 200, r.text
+        req_id = r.json()["id"]
+        assert r.json()["status"] == "pending"
+
+        mine = client.get("/api/billing/upi/mine", headers=headers).json()
+        assert len(mine) == 1 and mine[0]["id"] == req_id
+
+        pending = client.get("/api/admin/payment-requests", params={"status": "pending"}, headers=_admin_headers()).json()
+        assert any(p["id"] == req_id and p["seller_mobile_number"] == "+917001000043" for p in pending)
+
+        r = client.post(f"/api/admin/payment-requests/{req_id}/approve", headers=_admin_headers())
+        assert r.status_code == 200, r.text
+
+        me = client.get("/api/billing/me", headers=headers).json()
+        assert me["plan"] == "standard"
+        assert me["active"] is True
+
+        # can't approve the same request twice
+        r = client.post(f"/api/admin/payment-requests/{req_id}/approve", headers=_admin_headers())
+        assert r.status_code == 400
+
+    def test_upi_request_missing_utr_ref_rejected(self, client):
+        body = _signup(client, "+917001000044")
+        headers = _auth(body["token"])
+        r = client.post("/api/billing/upi/request", json={"plan": "standard", "utr_ref": "  "}, headers=headers)
+        assert r.status_code == 400
+
+    def test_admin_reject_marks_request_rejected_and_grants_nothing(self, client):
+        body = _signup(client, "+917001000045")
+        headers = _auth(body["token"])
+        req_id = client.post(
+            "/api/billing/upi/request", json={"plan": "enterprise", "utr_ref": "UTR002"}, headers=headers
+        ).json()["id"]
+
+        r = client.post(f"/api/admin/payment-requests/{req_id}/reject", headers=_admin_headers())
+        assert r.status_code == 200, r.text
+
+        me = client.get("/api/billing/me", headers=headers).json()
+        assert me["plan"] == "free"  # unchanged
+
+        mine = client.get("/api/billing/upi/mine", headers=headers).json()
+        assert mine[0]["status"] == "rejected"
+
+        # rejecting again (no longer pending) 404s
+        r = client.post(f"/api/admin/payment-requests/{req_id}/reject", headers=_admin_headers())
+        assert r.status_code == 404
+
+    def test_stripe_checkout_requires_configuration(self, client):
+        body = _signup(client, "+917001000046")
+        headers = _auth(body["token"])
+        r = client.post("/api/billing/stripe/checkout", json={"plan": "standard"}, headers=headers)
+        assert r.status_code == 400
+
+    def test_stripe_checkout_creates_a_session_when_configured(self, client, monkeypatch):
+        import config
+        import payments
+        monkeypatch.setattr(config, "STRIPE_CONFIGURED", True)
+        monkeypatch.setattr(
+            payments, "create_checkout_session",
+            lambda **kwargs: "https://checkout.stripe.com/pay/cs_test_123",
+        )
+        body = _signup(client, "+917001000047")
+        headers = _auth(body["token"])
+        r = client.post("/api/billing/stripe/checkout", json={"plan": "standard"}, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json()["checkout_url"] == "https://checkout.stripe.com/pay/cs_test_123"
+
+    def test_stripe_webhook_grants_the_plan_on_checkout_completed(self, client, monkeypatch):
+        import payments
+        body = _signup(client, "+917001000048")
+        seller_id = body["user"]["id"]
+
+        fake_event = {
+            "type": "checkout.session.completed",
+            "data": {"object": {"id": "cs_test_999", "metadata": {"plan": "business", "seller_id": seller_id}}},
+        }
+        monkeypatch.setattr(payments, "verify_webhook", lambda **kwargs: fake_event)
+
+        r = client.post("/api/billing/stripe/webhook", data=b"{}", headers={"Stripe-Signature": "t=1,v1=fake"})
+        assert r.status_code == 200, r.text
+
+        me = client.get("/api/billing/me", headers=_auth(body["token"])).json()
+        assert me["plan"] == "business"
+        assert me["active"] is True
+
+    def test_stripe_webhook_rejects_a_bad_signature(self, client, monkeypatch):
+        import payments
+        def _raise(**kwargs):
+            raise ValueError("bad signature")
+        monkeypatch.setattr(payments, "verify_webhook", _raise)
+        r = client.post("/api/billing/stripe/webhook", data=b"{}", headers={"Stripe-Signature": "bad"})
+        assert r.status_code == 400

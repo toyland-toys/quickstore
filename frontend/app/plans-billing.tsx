@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -31,13 +31,20 @@ export default function PlansBilling() {
   const [current, setCurrent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState<PlanKey | null>(null);
+  const [paymentMethods, setPaymentMethods] = useState<{ upi_available: boolean; stripe_available: boolean }>({
+    upi_available: false, stripe_available: false,
+  });
+  const [stripeLoading, setStripeLoading] = useState<PlanKey | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [catalog, me] = await Promise.all([api('/billing/plans', { auth: false }), api('/billing/me')]);
+      const [catalog, me, methods] = await Promise.all([
+        api('/billing/plans', { auth: false }), api('/billing/me'), api('/billing/payment-methods', { auth: false }),
+      ]);
       setPlans(catalog as Record<string, Plan>);
       setCurrent(me);
+      setPaymentMethods(methods as any);
     } catch {} finally {
       setLoading(false);
     }
@@ -70,6 +77,18 @@ export default function PlansBilling() {
       notify('Could not switch plan', e.message);
     } finally {
       setSwitching(null);
+    }
+  };
+
+  const payViaStripe = async (planKey: PlanKey) => {
+    setStripeLoading(planKey);
+    try {
+      const res: any = await api('/billing/stripe/checkout', { method: 'POST', body: { plan: planKey } });
+      Linking.openURL(res.checkout_url).catch(() => notify('Could not open checkout', 'Try again in a browser.'));
+    } catch (e: any) {
+      notify('Could not start checkout', e.message);
+    } finally {
+      setStripeLoading(null);
     }
   };
 
@@ -169,6 +188,37 @@ export default function PlansBilling() {
                   )}
                 </Pressable>
               ) : null}
+
+              {!isCurrent && !isFree && (paymentMethods.upi_available || paymentMethods.stripe_available) ? (
+                <View style={styles.altPayRow}>
+                  <Text style={styles.altPayLabel}>Or pay another way:</Text>
+                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+                    {paymentMethods.upi_available && (
+                      <Pressable
+                        testID={`pay-upi-${key}`}
+                        style={styles.altPayBtn}
+                        onPress={() => router.push({ pathname: '/pay-upi', params: { plan: key } })}
+                      >
+                        <Text style={styles.altPayBtnText}>UPI (India)</Text>
+                      </Pressable>
+                    )}
+                    {paymentMethods.stripe_available && (
+                      <Pressable
+                        testID={`pay-stripe-${key}`}
+                        style={[styles.altPayBtn, stripeLoading === key && { opacity: 0.6 }]}
+                        onPress={() => payViaStripe(key)}
+                        disabled={stripeLoading !== null}
+                      >
+                        {stripeLoading === key ? (
+                          <ActivityIndicator color={theme.color.brand} />
+                        ) : (
+                          <Text style={styles.altPayBtnText}>Card (international)</Text>
+                        )}
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              ) : null}
             </View>
           );
         })}
@@ -201,4 +251,8 @@ const styles = StyleSheet.create({
   currentPillText: { color: theme.color.onBrand, fontSize: 11, fontWeight: '700' },
   upgradeBtn: { marginTop: 14, backgroundColor: theme.color.brand, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   upgradeBtnText: { color: theme.color.onBrand, fontWeight: '700' },
+  altPayRow: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.color.border },
+  altPayLabel: { fontSize: 11, color: theme.color.onSurfaceMuted },
+  altPayBtn: { flex: 1, borderWidth: 1, borderColor: theme.color.brand, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
+  altPayBtnText: { color: theme.color.brand, fontWeight: '600', fontSize: 12 },
 });

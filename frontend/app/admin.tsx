@@ -79,6 +79,15 @@ export default function Admin() {
               <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
             </Pressable>
             <View style={{ height: 12 }} />
+            <Pressable testID="admin-payments-btn" onPress={() => router.push('/admin-payments')} style={styles.card}>
+              <Ionicons name="cash-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Payment requests</Text>
+                <Text style={styles.cardSub}>Review and approve UPI payments submitted by sellers</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+            <View style={{ height: 12 }} />
             <Pressable testID="admin-settings-btn" onPress={() => router.push('/admin-settings')} style={styles.card}>
               <Ionicons name="settings-outline" size={22} color={theme.color.brand} />
               <View style={{ flex: 1, marginLeft: 12 }}>

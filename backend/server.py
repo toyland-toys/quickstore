@@ -25,6 +25,7 @@ import entitlement
 import product_types
 import apple_iap
 import google_play
+import payments
 
 ROOT_DIR = config.ROOT_DIR
 
@@ -248,8 +249,8 @@ class HandleClaim(BaseModel):
 # falls back to the seller-storefront lookup for anything not on this list.
 # Kept in sync with frontend/nginx.conf's own copy of this same list by hand.
 RESERVED_HANDLES = {
-    "admin", "admin-sellers", "admin-settings", "basic-details", "change-pin",
-    "groups", "metal-rates", "pin-lock", "plans-billing", "product-types", "settings",
+    "admin", "admin-payments", "admin-sellers", "admin-settings", "basic-details", "change-pin",
+    "groups", "metal-rates", "pay-upi", "pin-lock", "plans-billing", "product-types", "settings",
     "storefront-preview", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
 }
@@ -1654,6 +1655,175 @@ async def google_notifications(request: Request):
         user["id"], plan=plan_key, source="google", store_ref=purchase_token,
         product_id=info["product_id"], period_end_iso=info.get("expiry_time"), status=status,
     )
+    return {"ok": True}
+
+# ---------- Billing (alternative outside-app payment methods) ----------
+# Apple/Google IAP above remains the default, required path for a mobile
+# subscription. UPI (India) and Stripe (international) are opt-in
+# alternatives for sellers whose store's own payment method doesn't work
+# well for them -- see payments.py and config.py's "Alternative payment
+# methods" section.
+
+@api.get("/billing/payment-methods")
+async def billing_payment_methods():
+    """Tells the app which alternative payment methods are available, so it
+    only offers ones that are actually configured."""
+    return {"upi_available": bool(config.UPI_VPA), "stripe_available": config.STRIPE_CONFIGURED}
+
+@api.get("/billing/upi/details")
+async def billing_upi_details(plan: str, user=Depends(current_user)):
+    if plan not in plans.PAID_PLANS:
+        raise HTTPException(400, f"Unknown plan: {plan}. Must be one of {list(plans.PAID_PLANS)}")
+    try:
+        details = payments.upi_payment_details(
+            amount_inr=plans.get_plan(plan)["price_inr_year"],
+            note=f"NowSell {plan} plan",
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {**details, "plan": plan}
+
+class UpiPaymentRequestIn(BaseModel):
+    plan: str
+    utr_ref: str
+    screenshot_url: Optional[str] = None
+
+@api.post("/billing/upi/request")
+async def submit_upi_payment_request(body: UpiPaymentRequestIn, user=Depends(current_user)):
+    """Records a seller's claim to have paid via UPI, for an admin to verify
+    and approve from the dashboard -- there is no gateway API to confirm this
+    automatically. The plan is only granted once approved (see the admin
+    endpoint below), not on submission."""
+    if body.plan not in plans.PAID_PLANS:
+        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PAID_PLANS)}")
+    if not body.utr_ref.strip():
+        raise HTTPException(400, "utr_ref is required")
+    doc = {
+        "id": gen_id(),
+        "seller_id": user["id"],
+        "plan": body.plan,
+        "amount_inr": plans.get_plan(body.plan)["price_inr_year"],
+        "utr_ref": body.utr_ref.strip(),
+        "screenshot_url": body.screenshot_url,
+        "status": "pending",
+        "created_at": now_iso(),
+        "reviewed_at": None,
+        "reviewed_by": None,
+    }
+    await db.payment_requests.insert_one(dict(doc))
+    return doc
+
+@api.get("/billing/upi/mine")
+async def my_upi_payment_requests(user=Depends(current_user)):
+    cursor = db.payment_requests.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1)
+    return await cursor.to_list(50)
+
+@api.get("/admin/payment-requests")
+async def admin_list_payment_requests(status: Optional[str] = None, s: Dict[str, Any] = Depends(require_admin)):
+    query: Dict[str, Any] = {"status": status} if status else {}
+    cursor = db.payment_requests.find(query, {"_id": 0}).sort("created_at", -1)
+    requests = await cursor.to_list(200)
+    seller_ids = list({r["seller_id"] for r in requests})
+    sellers = await db.users.find(
+        {"id": {"$in": seller_ids}}, {"_id": 0, "id": 1, "mobile_number": 1, "handle": 1}
+    ).to_list(len(seller_ids))
+    seller_by_id = {s["id"]: s for s in sellers}
+    for r in requests:
+        seller = seller_by_id.get(r["seller_id"])
+        r["seller_mobile_number"] = seller["mobile_number"] if seller else None
+        r["seller_handle"] = seller.get("handle") if seller else None
+    return requests
+
+@api.post("/admin/payment-requests/{request_id}/approve")
+async def admin_approve_payment_request(request_id: str, s: Dict[str, Any] = Depends(require_admin)):
+    req = await db.payment_requests.find_one({"id": request_id}, {"_id": 0})
+    if not req:
+        raise HTTPException(404, "Payment request not found")
+    if req["status"] != "pending":
+        raise HTTPException(400, f"Payment request is already {req['status']}")
+    period_end_iso = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
+    await _apply_subscription(
+        req["seller_id"], plan=req["plan"], source="upi", store_ref=f"upi-{request_id}",
+        product_id=f"upi_{req['plan']}", period_end_iso=period_end_iso,
+    )
+    await db.payment_requests.update_one(
+        {"id": request_id},
+        {"$set": {"status": "approved", "reviewed_at": now_iso(), "reviewed_by": "admin"}},
+    )
+    return {"ok": True}
+
+@api.post("/admin/payment-requests/{request_id}/reject")
+async def admin_reject_payment_request(request_id: str, s: Dict[str, Any] = Depends(require_admin)):
+    res = await db.payment_requests.update_one(
+        {"id": request_id, "status": "pending"},
+        {"$set": {"status": "rejected", "reviewed_at": now_iso(), "reviewed_by": "admin"}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(404, "Pending payment request not found")
+    return {"ok": True}
+
+class StripeCheckoutRequest(BaseModel):
+    plan: str
+
+@api.post("/billing/stripe/checkout")
+async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, user=Depends(current_user)):
+    if not config.STRIPE_CONFIGURED:
+        raise HTTPException(400, "Stripe is not configured")
+    if body.plan not in plans.PAID_PLANS:
+        raise HTTPException(400, f"Unknown plan: {body.plan}. Must be one of {list(plans.PAID_PLANS)}")
+    plan = plans.get_plan(body.plan)
+    base = _absolute_url(request, "/api/billing/stripe")
+    try:
+        checkout_url = payments.create_checkout_session(
+            plan=body.plan,
+            plan_name=plan["name"],
+            price_usd_year=plan["price_usd_year"],
+            seller_id=user["id"],
+            success_url=f"{base}/success",
+            cancel_url=f"{base}/cancel",
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"checkout_url": checkout_url}
+
+@api.get("/billing/stripe/success", response_class=HTMLResponse)
+async def stripe_checkout_success():
+    # Cosmetic only -- the webhook below is what actually grants the plan,
+    # so this page just tells the seller to go back to the app.
+    return "<html><body style='font-family:sans-serif;text-align:center;padding:60px 20px'>" \
+           "<h2>Payment received</h2><p>Your plan will update in the app shortly. You can close this page.</p>" \
+           "</body></html>"
+
+@api.get("/billing/stripe/cancel", response_class=HTMLResponse)
+async def stripe_checkout_cancel():
+    return "<html><body style='font-family:sans-serif;text-align:center;padding:60px 20px'>" \
+           "<h2>Payment cancelled</h2><p>No charge was made. You can close this page and try again in the app.</p>" \
+           "</body></html>"
+
+@api.post("/billing/stripe/webhook")
+async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Header(None, alias="Stripe-Signature")):
+    """Configure this URL in the Stripe dashboard's webhook settings, listening
+    for checkout.session.completed. No other auth is needed; trust comes
+    entirely from the signature, verified below."""
+    payload = await request.body()
+    try:
+        event = payments.verify_webhook(payload=payload, sig_header=stripe_signature or "")
+    except Exception as exc:
+        raise HTTPException(400, f"Invalid Stripe webhook: {exc}")
+
+    if event["type"] == "checkout.session.completed":
+        session = event["data"]["object"]
+        metadata = session.get("metadata") or {}
+        plan_key = metadata.get("plan")
+        seller_id = metadata.get("seller_id")
+        if plan_key in plans.PAID_PLANS and seller_id:
+            period_end_iso = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
+            await _apply_subscription(
+                seller_id, plan=plan_key, source="stripe", store_ref=session["id"],
+                product_id=f"stripe_{plan_key}", period_end_iso=period_end_iso,
+            )
+        else:
+            logger.warning(f"stripe checkout.session.completed with incomplete metadata: {metadata}")
     return {"ok": True}
 
 # ---------- Health ----------
