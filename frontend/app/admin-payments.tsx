@@ -9,6 +9,7 @@ import { notify, confirmAction } from '@/src/utils/alert';
 
 const STATUS_FILTERS = ['pending', 'approved', 'rejected', 'all'] as const;
 type StatusFilter = typeof STATUS_FILTERS[number];
+const PAGE_SIZE = 30;
 
 function timeAgo(iso?: string) {
   if (!iso) return '—';
@@ -30,22 +31,42 @@ export default function AdminPayments() {
   const router = useRouter();
   const [filter, setFilter] = useState<StatusFilter>('pending');
   const [requests, setRequests] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const qsFor = useCallback((f: StatusFilter, offset: number) => {
+    const params = new URLSearchParams();
+    if (f !== 'all') params.set('status', f);
+    params.set('limit', String(PAGE_SIZE));
+    params.set('offset', String(offset));
+    return params.toString();
+  }, []);
 
   const load = useCallback(async (f: StatusFilter) => {
     setLoading(true);
     try {
-      const qs = f === 'all' ? '' : `?status=${f}`;
-      setRequests(await adminApi(`/admin/payment-requests${qs}`));
+      const res: any = await adminApi(`/admin/payment-requests?${qsFor(f, 0)}`);
+      setRequests(res.items);
+      setTotal(res.total);
     } catch (e: any) {
       notify('Could not load payment requests', e.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [qsFor]);
 
   useFocusEffect(useCallback(() => { load(filter); }, [load, filter]));
+
+  const loadMore = async () => {
+    if (loadingMore || requests.length >= total) return;
+    setLoadingMore(true);
+    try {
+      const res: any = await adminApi(`/admin/payment-requests?${qsFor(filter, requests.length)}`);
+      setRequests((cur) => [...cur, ...res.items]);
+    } finally { setLoadingMore(false); }
+  };
 
   const approve = (r: any) => {
     confirmAction(
@@ -106,6 +127,9 @@ export default function AdminPayments() {
           keyExtractor={(r) => r.id}
           contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
           ListEmptyComponent={<Text style={styles.empty}>No {filter === 'all' ? '' : filter} payment requests.</Text>}
+          onEndReachedThreshold={0.4}
+          onEndReached={loadMore}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 16 }} /> : null}
           renderItem={({ item }) => (
             <View style={styles.card} testID={`payment-request-${item.id}`}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

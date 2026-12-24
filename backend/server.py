@@ -838,16 +838,39 @@ async def delete_group(group_id: str, user=Depends(current_user)):
 
 # ---------- Products ----------
 @api.get("/products")
-async def list_products(user=Depends(current_user), group_id: Optional[str] = None, q: Optional[str] = None):
+async def list_products(
+    user=Depends(current_user), group_id: Optional[str] = None, q: Optional[str] = None,
+    status: Optional[str] = None, min_price: Optional[float] = None, max_price: Optional[float] = None,
+    limit: int = 50, offset: int = 0,
+):
+    """Paginated + filterable (group, text search, stock status, price
+    range) for the Catalog screen. Price filtering happens after signing,
+    not in the Mongo query -- a jewellery product's displayed price is
+    computed live from the seller's current metal rates (see
+    compute_jewellery_price), not the stored `price` field, so it can only
+    be compared once sign_product has run."""
     query: Dict[str, Any] = {"seller_id": user["id"]}
     if group_id:
         query["group_id"] = group_id
     if q:
-        query["$or"] = [{"title": {"$regex": q, "$options": "i"}}, {"description": {"$regex": q, "$options": "i"}}]
+        query["$or"] = [
+            {"title": {"$regex": re.escape(q), "$options": "i"}},
+            {"description": {"$regex": re.escape(q), "$options": "i"}},
+        ]
+    if status:
+        query["status"] = status
     cur = db.products.find(query, {"_id": 0}).sort("created_at", -1)
-    items = await cur.to_list(1000)
+    items = await cur.to_list(5000)
     rates = user.get("metal_rates") or {}
-    return [sign_product(p, rates) for p in items]
+    signed = [sign_product(p, rates) for p in items]
+    if min_price is not None:
+        signed = [p for p in signed if p["price"] >= min_price]
+    if max_price is not None:
+        signed = [p for p in signed if p["price"] <= max_price]
+    total = len(signed)
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    return {"total": total, "items": signed[offset:offset + limit]}
 
 def _prepare_product_doc(body: ProductIn, user: Dict[str, Any], *, existing_type: Optional[str] = None) -> Dict[str, Any]:
     """Shared by create/update: validates the product's category against
@@ -1063,13 +1086,37 @@ async def images_proxy(key: str):
 
 # ---------- Orders ----------
 @api.get("/orders")
-async def list_orders(user=Depends(current_user), status: Optional[str] = None):
+async def list_orders(
+    user=Depends(current_user), status: Optional[str] = None, min_total: Optional[float] = None,
+    max_total: Optional[float] = None, date_from: Optional[str] = None, date_to: Optional[str] = None,
+    limit: int = 50, offset: int = 0,
+):
+    """Paginated + filterable (status, order total range, created-at date
+    range) for the Orders screen. date_from/date_to are plain "YYYY-MM-DD"
+    strings; date_to is treated as inclusive of that whole day."""
     q: Dict[str, Any] = {"seller_id": user["id"]}
     if status:
         q["status"] = status
-    cur = db.orders.find(q, {"_id": 0}).sort("created_at", -1)
-    items = await cur.to_list(500)
-    return [sign_order(o) for o in items]
+    if min_total is not None or max_total is not None:
+        total_filter: Dict[str, Any] = {}
+        if min_total is not None:
+            total_filter["$gte"] = min_total
+        if max_total is not None:
+            total_filter["$lte"] = max_total
+        q["total"] = total_filter
+    if date_from or date_to:
+        created_filter: Dict[str, Any] = {}
+        if date_from:
+            created_filter["$gte"] = date_from
+        if date_to:
+            created_filter["$lte"] = date_to + "T23:59:59.999999"
+        q["created_at"] = created_filter
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    total = await db.orders.count_documents(q)
+    cur = db.orders.find(q, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit)
+    items = await cur.to_list(limit)
+    return {"total": total, "items": [sign_order(o) for o in items]}
 
 @api.put("/orders/{oid}/status")
 async def update_order_status(oid: str, body: OrderStatus, user=Depends(current_user)):
@@ -1496,10 +1543,15 @@ async def admin_update_support_settings(body: AdminSupportSettingsUpdate, s: Dic
     return _support_settings(await get_settings())
 
 @api.get("/admin/domain-requests")
-async def admin_list_domain_requests(status: Optional[str] = None, s: Dict[str, Any] = Depends(require_admin)):
+async def admin_list_domain_requests(
+    status: Optional[str] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)
+):
     query: Dict[str, Any] = {"status": status} if status else {}
-    cursor = db.domain_requests.find(query, {"_id": 0}).sort("created_at", -1)
-    requests = await cursor.to_list(200)
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    total = await db.domain_requests.count_documents(query)
+    cursor = db.domain_requests.find(query, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit)
+    requests = await cursor.to_list(limit)
     seller_ids = list({r["seller_id"] for r in requests})
     sellers = await db.users.find(
         {"id": {"$in": seller_ids}}, {"_id": 0, "id": 1, "mobile_number": 1, "handle": 1}
@@ -1509,7 +1561,7 @@ async def admin_list_domain_requests(status: Optional[str] = None, s: Dict[str, 
         seller = seller_by_id.get(r["seller_id"])
         r["seller_mobile_number"] = seller["mobile_number"] if seller else None
         r["seller_handle"] = seller.get("handle") if seller else None
-    return requests
+    return {"total": total, "items": requests}
 
 class AdminDomainRequestAction(BaseModel):
     admin_notes: Optional[str] = None
@@ -1602,11 +1654,14 @@ async def admin_send_notification(body: AdminNotificationIn, s: Dict[str, Any] =
     return doc
 
 @api.get("/admin/notifications")
-async def admin_list_notifications(s: Dict[str, Any] = Depends(require_admin)):
-    notifications = await db.notifications.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+async def admin_list_notifications(limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)):
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    total = await db.notifications.count_documents({})
+    notifications = await db.notifications.find({}, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit).to_list(limit)
     for n in notifications:
         n["read_count"] = await db.notification_reads.count_documents({"notification_id": n["id"], "read_at": {"$ne": None}})
-    return notifications
+    return {"total": total, "items": notifications}
 
 @api.delete("/admin/notifications/{notification_id}")
 async def admin_retract_notification(notification_id: str, s: Dict[str, Any] = Depends(require_admin)):
@@ -2331,10 +2386,15 @@ async def my_upi_payment_requests(user=Depends(current_user)):
     return await cursor.to_list(50)
 
 @api.get("/admin/payment-requests")
-async def admin_list_payment_requests(status: Optional[str] = None, s: Dict[str, Any] = Depends(require_admin)):
+async def admin_list_payment_requests(
+    status: Optional[str] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)
+):
     query: Dict[str, Any] = {"status": status} if status else {}
-    cursor = db.payment_requests.find(query, {"_id": 0}).sort("created_at", -1)
-    requests = await cursor.to_list(200)
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    total = await db.payment_requests.count_documents(query)
+    cursor = db.payment_requests.find(query, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit)
+    requests = await cursor.to_list(limit)
     seller_ids = list({r["seller_id"] for r in requests})
     sellers = await db.users.find(
         {"id": {"$in": seller_ids}}, {"_id": 0, "id": 1, "mobile_number": 1, "handle": 1}
@@ -2344,7 +2404,7 @@ async def admin_list_payment_requests(status: Optional[str] = None, s: Dict[str,
         seller = seller_by_id.get(r["seller_id"])
         r["seller_mobile_number"] = seller["mobile_number"] if seller else None
         r["seller_handle"] = seller.get("handle") if seller else None
-    return requests
+    return {"total": total, "items": requests}
 
 @api.post("/admin/payment-requests/{request_id}/approve")
 async def admin_approve_payment_request(request_id: str, s: Dict[str, Any] = Depends(require_admin)):

@@ -522,7 +522,7 @@ class TestAlternativePayments:
         mine = client.get("/api/billing/upi/mine", headers=headers).json()
         assert len(mine) == 1 and mine[0]["id"] == req_id
 
-        pending = client.get("/api/admin/payment-requests", params={"status": "pending"}, headers=_admin_headers()).json()
+        pending = client.get("/api/admin/payment-requests", params={"status": "pending"}, headers=_admin_headers()).json()["items"]
         assert any(p["id"] == req_id and p["seller_mobile_number"] == "+917001000043" for p in pending)
 
         r = client.post(f"/api/admin/payment-requests/{req_id}/approve", headers=_admin_headers())

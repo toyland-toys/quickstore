@@ -8,6 +8,7 @@ import { adminApi } from '@/src/api/admin';
 import { notify, confirmAction } from '@/src/utils/alert';
 
 const PLAN_KEYS = ['free', 'standard', 'business', 'enterprise'];
+const PAGE_SIZE = 30;
 
 function timeAgo(iso?: string) {
   if (!iso) return '—';
@@ -35,15 +36,24 @@ export default function AdminSellers() {
   const [extendDays, setExtendDays] = useState('');
   const [planDays, setPlanDays] = useState('');
   const [activeFilter, setActiveFilter] = useState<{ label: string; qs: string } | null>(null);
+  const [lastQ, setLastQ] = useState<string | undefined>(undefined);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const buildQs = useCallback((q: string | undefined, offset: number) => {
+    const qs = new URLSearchParams();
+    if (q) qs.set('q', q);
+    if (activeFilter) new URLSearchParams(activeFilter.qs).forEach((v, k) => qs.set(k, v));
+    qs.set('limit', String(PAGE_SIZE));
+    qs.set('offset', String(offset));
+    return qs.toString();
+  }, [activeFilter]);
 
   const load = useCallback(async (q?: string) => {
     setLoading(true);
     try {
-      const qs = new URLSearchParams();
-      if (q) qs.set('q', q);
-      if (activeFilter) new URLSearchParams(activeFilter.qs).forEach((v, k) => qs.set(k, v));
+      setLastQ(q);
       const [list, s] = await Promise.all([
-        adminApi(`/admin/sellers${qs.toString() ? `?${qs.toString()}` : ''}`),
+        adminApi(`/admin/sellers?${buildQs(q, 0)}`),
         adminApi('/admin/stats'),
       ]);
       setSellers(list.sellers);
@@ -54,7 +64,16 @@ export default function AdminSellers() {
     } finally {
       setLoading(false);
     }
-  }, [activeFilter]);
+  }, [buildQs]);
+
+  const loadMore = async () => {
+    if (loadingMore || sellers.length >= total) return;
+    setLoadingMore(true);
+    try {
+      const list = await adminApi(`/admin/sellers?${buildQs(lastQ, sellers.length)}`);
+      setSellers((cur) => [...cur, ...list.sellers]);
+    } finally { setLoadingMore(false); }
+  };
 
   // Pick up a drill-down filter from the admin dashboard's stat cards
   // (plan / expiring_within_days / suspended) the first time this screen
@@ -254,6 +273,9 @@ export default function AdminSellers() {
           keyExtractor={(i) => i.id}
           contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
           ListHeaderComponent={<Text style={styles.resultCount}>{total} seller{total === 1 ? '' : 's'}</Text>}
+          onEndReachedThreshold={0.4}
+          onEndReached={loadMore}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 16 }} /> : null}
           renderItem={({ item }) => (
             <Pressable testID={`seller-row-${item.id}`} style={styles.row} onPress={() => openDetail(item.id)}>
               <View style={{ flex: 1 }}>

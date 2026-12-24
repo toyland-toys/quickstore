@@ -108,7 +108,7 @@ class TestNotifications:
         client.post("/api/notifications/mark-all-read", headers=_auth(s1["token"]))
 
         r = client.get("/api/admin/notifications", headers=_admin_headers())
-        row = next(n for n in r.json() if n["id"] == notif_id)
+        row = next(n for n in r.json()["items"] if n["id"] == notif_id)
         assert row["read_count"] == 1
         assert row["recipient_count"] == 2
 

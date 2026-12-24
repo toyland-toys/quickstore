@@ -10,6 +10,7 @@ import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { notify, confirmAction } from '@/src/utils/alert';
 
 const PLAN_KEYS = ['free', 'standard', 'business', 'enterprise'];
+const PAGE_SIZE = 30;
 type AudienceType = 'all' | 'plan' | 'sellers';
 
 function timeAgo(iso?: string) {
@@ -31,7 +32,9 @@ function timeAgo(iso?: string) {
 export default function AdminNotifications() {
   const router = useRouter();
   const [history, setHistory] = useState<any[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [sending, setSending] = useState(false);
 
   const [text, setText] = useState('');
@@ -46,13 +49,24 @@ export default function AdminNotifications() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setHistory(await adminApi('/admin/notifications'));
+      const res: any = await adminApi(`/admin/notifications?limit=${PAGE_SIZE}&offset=0`);
+      setHistory(res.items);
+      setHistoryTotal(res.total);
     } catch (e: any) {
       notify('Could not load notification history', e.message);
     } finally { setLoading(false); }
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const loadMore = async () => {
+    if (loadingMore || history.length >= historyTotal) return;
+    setLoadingMore(true);
+    try {
+      const res: any = await adminApi(`/admin/notifications?limit=${PAGE_SIZE}&offset=${history.length}`);
+      setHistory((cur) => [...cur, ...res.items]);
+    } finally { setLoadingMore(false); }
+  };
 
   const searchSellers = async () => {
     if (!sellerQuery.trim()) return;
@@ -135,6 +149,9 @@ export default function AdminNotifications() {
           data={history}
           keyExtractor={(n) => n.id}
           contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
+          onEndReachedThreshold={0.4}
+          onEndReached={loadMore}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 16 }} /> : null}
           ListHeaderComponent={
             <View style={{ marginBottom: 20 }}>
               <Text style={styles.sectionTitle}>Send a note</Text>

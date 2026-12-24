@@ -74,8 +74,8 @@ class TestCustomDomainRequests:
         client.post("/api/domain-requests", json={"domain": "www.zeetoys.com"}, headers=_auth(body["token"]))
         r = client.get("/api/admin/domain-requests", params={"status": "pending"}, headers=_admin_headers())
         assert r.status_code == 200
-        assert len(r.json()) == 1
-        assert r.json()[0]["seller_mobile_number"] == "+917008000005"
+        assert r.json()["total"] == 1
+        assert r.json()["items"][0]["seller_mobile_number"] == "+917008000005"
 
     def test_activate_sets_custom_domain_on_seller(self, client):
         body = _signup(client, "+917008000006")
@@ -168,7 +168,7 @@ class TestCustomDomainRequests:
             f"/api/admin/domain-requests/{req_id}/reject", json={"admin_notes": "domain ownership unverified"}, headers=_admin_headers()
         )
         assert r.status_code == 200, r.text
-        row = client.get("/api/admin/domain-requests", headers=_admin_headers()).json()[0]
+        row = client.get("/api/admin/domain-requests", headers=_admin_headers()).json()["items"][0]
         assert row["status"] == "rejected"
         assert row["admin_notes"] == "domain ownership unverified"
 

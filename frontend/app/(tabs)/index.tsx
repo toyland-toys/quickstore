@@ -10,16 +10,30 @@ import { publicShopOriginDisplay } from '@/src/config';
 export default function Home() {
   const router = useRouter();
   const [me, setMe] = useState<any>(null);
-  const [products, setProducts] = useState<any[]>([]);
-  const [orders, setOrders] = useState<any[]>([]);
+  const [recent, setRecent] = useState<any[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [lowStock, setLowStock] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [criticalBanner, setCriticalBanner] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
-      const [m, p, o, n]: any = await Promise.all([api('/me'), api('/products'), api('/orders'), api('/notifications')]);
-      setMe(m); setProducts(p as any[]); setOrders(o as any[]);
+      // Counts come from `total` on each filtered/paginated query rather
+      // than fetching every product/order and counting client-side, which
+      // would silently undercount once a seller has more than one page.
+      const [m, recentOrders, pendingRes, limitedRes, outRes, n]: any = await Promise.all([
+        api('/me'),
+        api('/orders?limit=3'),
+        api('/orders?status=Pending&limit=1'),
+        api(`/products?status=${encodeURIComponent('Limited stock')}&limit=1`),
+        api(`/products?status=${encodeURIComponent('Out of stock')}&limit=1`),
+        api('/notifications'),
+      ]);
+      setMe(m);
+      setRecent(recentOrders.items);
+      setPendingCount(pendingRes.total);
+      setLowStock(limitedRes.total + outRes.total);
       setUnreadCount(n.unread_count);
       setCriticalBanner(n.notifications.find((x: any) => x.priority === 'critical' && !x.dismissed) || null);
     } catch {}
@@ -36,9 +50,6 @@ export default function Home() {
     } catch {}
   };
 
-  const pendingCount = orders.filter(o => o.status === 'Pending').length;
-  const lowStock = products.filter(p => p.status === 'Limited stock' || p.status === 'Out of stock').length;
-  const recent = orders.slice(0, 3);
   const sub = me?.subscription;
 
   return (

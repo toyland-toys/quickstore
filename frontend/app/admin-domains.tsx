@@ -10,6 +10,7 @@ import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { notify, confirmAction } from '@/src/utils/alert';
 
 const STATUS_FILTERS = ['pending', 'active', 'rejected', 'removed', 'all'] as const;
+const PAGE_SIZE = 30;
 type StatusFilter = typeof STATUS_FILTERS[number];
 
 function timeAgo(iso?: string) {
@@ -43,22 +44,42 @@ export default function AdminDomains() {
   const router = useRouter();
   const [filter, setFilter] = useState<StatusFilter>('pending');
   const [requests, setRequests] = useState<any[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [infoFor, setInfoFor] = useState<any>(null);
   const [notesInput, setNotesInput] = useState('');
 
+  const qsFor = useCallback((f: StatusFilter, offset: number) => {
+    const params = new URLSearchParams();
+    if (f !== 'all') params.set('status', f);
+    params.set('limit', String(PAGE_SIZE));
+    params.set('offset', String(offset));
+    return params.toString();
+  }, []);
+
   const load = useCallback(async (f: StatusFilter) => {
     setLoading(true);
     try {
-      const qs = f === 'all' ? '' : `?status=${f}`;
-      setRequests(await adminApi(`/admin/domain-requests${qs}`));
+      const res: any = await adminApi(`/admin/domain-requests?${qsFor(f, 0)}`);
+      setRequests(res.items);
+      setTotal(res.total);
     } catch (e: any) {
       notify('Could not load domain requests', e.message);
     } finally { setLoading(false); }
-  }, []);
+  }, [qsFor]);
 
   useFocusEffect(useCallback(() => { load(filter); }, [load, filter]));
+
+  const loadMore = async () => {
+    if (loadingMore || requests.length >= total) return;
+    setLoadingMore(true);
+    try {
+      const res: any = await adminApi(`/admin/domain-requests?${qsFor(filter, requests.length)}`);
+      setRequests((cur) => [...cur, ...res.items]);
+    } finally { setLoadingMore(false); }
+  };
 
   const activate = (r: any) => {
     confirmAction(
@@ -136,6 +157,9 @@ export default function AdminDomains() {
           keyExtractor={(r) => r.id}
           contentContainerStyle={{ padding: 16, paddingBottom: 60 }}
           ListEmptyComponent={<Text style={styles.empty}>No {filter === 'all' ? '' : filter} domain requests.</Text>}
+          onEndReachedThreshold={0.4}
+          onEndReached={loadMore}
+          ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 16 }} /> : null}
           renderItem={({ item }) => (
             <View style={styles.card} testID={`domain-request-${item.id}`}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>

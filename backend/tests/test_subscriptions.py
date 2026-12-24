@@ -106,8 +106,12 @@ class TestPaidPlans:
         r = client.post("/api/products", json={"title": "over cap", "price": 1.0}, headers=_auth(token))
         assert r.status_code == 402
         # Everything else about the account keeps working past the cap.
-        r = client.get("/api/products", headers=_auth(token))
-        assert r.status_code == 200 and len(r.json()) == 500
+        # limit is capped at 200 per page server-side; total still reports
+        # the real count regardless of page size.
+        r = client.get("/api/products", params={"limit": 200}, headers=_auth(token))
+        assert r.status_code == 200
+        assert r.json()["total"] == 500
+        assert len(r.json()["items"]) == 200
 
     def test_visitor_analytics_gated_by_plan(self, client):
         mobile = "+912222222223"
