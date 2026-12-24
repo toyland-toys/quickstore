@@ -59,17 +59,58 @@ export default function Admin() {
             {!stats ? (
               <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 20 }} />
             ) : (
-              <View style={styles.statsGrid}>
-                <StatCard label="Total sellers" value={stats.total_sellers} />
-                <StatCard label="New (7 days)" value={stats.new_sellers_last_7_days} />
-                <StatCard label="Products" value={stats.total_products} />
-                <StatCard label="Orders" value={stats.total_orders} />
-                <StatCard label="Suspended" value={stats.suspended_sellers} />
-                <StatCard label="Est. MRR" value={`₹${stats.estimated_mrr_inr.toLocaleString('en-IN')}`} />
-              </View>
+              <>
+                <View style={styles.statsGrid}>
+                  <StatCard label="Total sellers" value={stats.total_sellers} onPress={() => router.push('/admin-sellers')} />
+                  <StatCard label="New (7 days)" value={stats.new_sellers_last_7_days} />
+                  <StatCard label="Products" value={stats.total_products} />
+                  <StatCard label="Orders" value={stats.total_orders} />
+                  <StatCard label="Suspended" value={stats.suspended_sellers} onPress={() => router.push({ pathname: '/admin-sellers', params: { suspended: '1' } })} />
+                  <StatCard label="Est. MRR" value={`₹${stats.estimated_mrr_inr.toLocaleString('en-IN')}`} />
+                  <StatCard
+                    label="Expiring in 30 days" value={stats.expiring_within_30_days} warn={stats.expiring_within_30_days > 0}
+                    onPress={() => router.push({ pathname: '/admin-sellers', params: { expiring_within_days: '30' } })}
+                  />
+                  <StatCard
+                    label="Pending payments" value={stats.pending_payment_requests} warn={stats.pending_payment_requests > 0}
+                    onPress={() => router.push('/admin-payments')}
+                  />
+                  <StatCard
+                    label="Pending domains" value={stats.pending_domain_requests} warn={stats.pending_domain_requests > 0}
+                    onPress={() => router.push('/admin-domains')}
+                  />
+                  <StatCard label="Active custom domains" value={stats.active_custom_domains} />
+                </View>
+
+                <Text style={styles.section}>Sellers by plan</Text>
+                <View style={styles.planListCard}>
+                  {Object.entries(stats.sellers_by_plan as Record<string, number>).map(([plan, count], i, arr) => (
+                    <Pressable
+                      key={plan} testID={`admin-plan-count-${plan}`}
+                      onPress={() => router.push({ pathname: '/admin-sellers', params: { plan } })}
+                      style={[styles.planRow, i < arr.length - 1 && styles.planRowDivider]}
+                    >
+                      <Text style={styles.planRowLabel}>{plan.charAt(0).toUpperCase() + plan.slice(1)}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={styles.planRowValue}>{count}</Text>
+                        <Ionicons name="chevron-forward" size={16} color={theme.color.onSurfaceMuted} />
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
             )}
 
             <Text style={styles.section}>Manage</Text>
+            <Pressable testID="admin-notifications-btn" onPress={() => router.push('/admin-notifications')} style={styles.card}>
+              <Ionicons name="megaphone-outline" size={22} color={theme.color.brand} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.cardTitle}>Notifications</Text>
+                <Text style={styles.cardSub}>Send a note to all, a plan, or selected sellers</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+            <View style={{ height: 12 }} />
             <Pressable testID="admin-manage-sellers-btn" onPress={() => router.push('/admin-sellers')} style={styles.card}>
               <Ionicons name="people-outline" size={22} color={theme.color.brand} />
               <View style={{ flex: 1, marginLeft: 12 }}>
@@ -139,13 +180,17 @@ export default function Admin() {
   );
 }
 
-function StatCard({ label, value }: { label: string; value: string | number }) {
-  return (
-    <View style={styles.statCard}>
+function StatCard({ label, value, onPress, warn }: { label: string; value: string | number; onPress?: () => void; warn?: boolean }) {
+  const content = (
+    <>
       <Text style={styles.statLabel}>{label}</Text>
-      <Text style={styles.statValue}>{value}</Text>
-    </View>
+      <Text style={[styles.statValue, warn && { color: theme.color.error }]}>{value}</Text>
+    </>
   );
+  if (onPress) {
+    return <Pressable testID={`admin-stat-${label}`} onPress={onPress} style={styles.statCard}>{content}</Pressable>;
+  }
+  return <View style={styles.statCard}>{content}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -162,4 +207,9 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: theme.color.border },
   cardTitle: { fontSize: 15, fontWeight: '700' },
   cardSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
+  planListCard: { backgroundColor: theme.color.surfaceSecondary, borderRadius: 16, borderWidth: 1, borderColor: theme.color.border, paddingHorizontal: 16 },
+  planRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },
+  planRowDivider: { borderBottomWidth: 1, borderBottomColor: theme.color.border },
+  planRowLabel: { fontSize: 14, color: theme.color.onSurface, fontWeight: '600' },
+  planRowValue: { fontSize: 14, color: theme.color.onSurfaceMuted, fontWeight: '700' },
 });

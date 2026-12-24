@@ -69,6 +69,34 @@ class TestAdminSellerList:
         r = client.get("/api/admin/sellers/does-not-exist", headers=_admin_headers())
         assert r.status_code == 404
 
+    def test_filter_by_plan(self, client):
+        free_seller = _signup(client, "+915551110010")
+        std_seller = _signup(client, "+915551110011")
+        client.put(
+            f"/api/admin/sellers/{std_seller['user']['id']}/subscription", json={"plan": "standard"}, headers=_admin_headers()
+        )
+        r = client.get("/api/admin/sellers", params={"plan": "standard"}, headers=_admin_headers())
+        assert r.status_code == 200
+        assert r.json()["total"] == 1
+        assert r.json()["sellers"][0]["id"] == std_seller["user"]["id"]
+
+    def test_filter_by_expiring_within_days(self, client):
+        soon_seller = _signup(client, "+915551110012")
+        far_seller = _signup(client, "+915551110013")
+        client.put(
+            f"/api/admin/sellers/{soon_seller['user']['id']}/subscription",
+            json={"plan": "standard", "days": 10}, headers=_admin_headers(),
+        )
+        client.put(
+            f"/api/admin/sellers/{far_seller['user']['id']}/subscription",
+            json={"plan": "standard", "days": 300}, headers=_admin_headers(),
+        )
+        r = client.get("/api/admin/sellers", params={"expiring_within_days": 30}, headers=_admin_headers())
+        assert r.status_code == 200
+        ids = [s["id"] for s in r.json()["sellers"]]
+        assert soon_seller["user"]["id"] in ids
+        assert far_seller["user"]["id"] not in ids
+
 
 class TestAdminPlanOverride:
     def test_admin_can_set_any_plan_regardless_of_app_env(self, client, monkeypatch):
@@ -152,6 +180,30 @@ class TestAdminStats:
         assert stats["sellers_by_plan"]["business"] == 1
         assert stats["sellers_by_plan"]["free"] == 1
         assert stats["estimated_mrr_inr"] == 490  # one Business seller at ₹490/mo
+
+    def test_expiring_within_30_days(self, client):
+        soon_seller = _signup(client, "+915551110014")
+        far_seller = _signup(client, "+915551110015")
+        client.put(
+            f"/api/admin/sellers/{soon_seller['user']['id']}/subscription",
+            json={"plan": "standard", "days": 5}, headers=_admin_headers(),
+        )
+        client.put(
+            f"/api/admin/sellers/{far_seller['user']['id']}/subscription",
+            json={"plan": "standard", "days": 300}, headers=_admin_headers(),
+        )
+        r = client.get("/api/admin/stats", headers=_admin_headers())
+        assert r.json()["expiring_within_30_days"] == 1
+
+    def test_pending_request_counts(self, client):
+        body = _signup(client, "+915551110016")
+        client.put(f"/api/admin/sellers/{body['user']['id']}/subscription", json={"plan": "enterprise"}, headers=_admin_headers())
+        headers = {"Authorization": f"Bearer {body['token']}"}
+        client.post("/api/domain-requests", json={"domain": "www.example.com"}, headers=headers)
+
+        r = client.get("/api/admin/stats", headers=_admin_headers())
+        assert r.json()["pending_domain_requests"] == 1
+        assert r.json()["pending_payment_requests"] == 0
 
 
 class TestAdminExtend:

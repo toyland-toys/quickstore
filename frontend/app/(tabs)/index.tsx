@@ -13,15 +13,28 @@ export default function Home() {
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [criticalBanner, setCriticalBanner] = useState<any>(null);
 
   const load = useCallback(async () => {
     try {
-      const [m, p, o] = await Promise.all([api('/me'), api('/products'), api('/orders')]);
+      const [m, p, o, n]: any = await Promise.all([api('/me'), api('/products'), api('/orders'), api('/notifications')]);
       setMe(m); setProducts(p as any[]); setOrders(o as any[]);
+      setUnreadCount(n.unread_count);
+      setCriticalBanner(n.notifications.find((x: any) => x.priority === 'critical' && !x.dismissed) || null);
     } catch {}
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const dismissBanner = async () => {
+    if (!criticalBanner) return;
+    const id = criticalBanner.id;
+    setCriticalBanner(null);
+    try {
+      await api(`/notifications/${id}/dismiss`, { method: 'POST' });
+    } catch {}
+  };
 
   const pendingCount = orders.filter(o => o.status === 'Pending').length;
   const lowStock = products.filter(p => p.status === 'Limited stock' || p.status === 'Out of stock').length;
@@ -40,10 +53,30 @@ export default function Home() {
             <Text style={styles.shopName} testID="home-shop-name">{me?.shop?.title || me?.handle || 'your shop'}</Text>
             <Text style={styles.handleLine}>{publicShopOriginDisplay()}/{me?.handle || '—'}</Text>
           </View>
-          <Pressable testID="home-settings-btn" onPress={() => router.push('/settings')} style={styles.iconBtn}>
-            <Ionicons name="settings-outline" size={22} color={theme.color.onSurface} />
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Pressable testID="home-notifications-btn" onPress={() => router.push('/notifications')} style={styles.iconBtn}>
+              <Ionicons name="notifications-outline" size={22} color={theme.color.onSurface} />
+              {unreadCount > 0 ? (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+                </View>
+              ) : null}
+            </Pressable>
+            <Pressable testID="home-settings-btn" onPress={() => router.push('/settings')} style={styles.iconBtn}>
+              <Ionicons name="settings-outline" size={22} color={theme.color.onSurface} />
+            </Pressable>
+          </View>
         </View>
+
+        {criticalBanner ? (
+          <View testID="home-critical-banner" style={styles.criticalBanner}>
+            <Ionicons name="warning" size={20} color="#B3261E" style={{ marginTop: 1 }} />
+            <Text style={styles.criticalBannerText}>{criticalBanner.text}</Text>
+            <Pressable testID="home-critical-banner-close" onPress={dismissBanner} hitSlop={10}>
+              <Ionicons name="close" size={18} color="#B3261E" />
+            </Pressable>
+          </View>
+        ) : null}
 
         {sub && sub.plan === 'free' && sub.days_left !== null && sub.days_left <= 3 ? (
           <Pressable
@@ -133,6 +166,10 @@ const styles = StyleSheet.create({
   shopName: { fontSize: 22, fontWeight: '700', color: theme.color.onSurface, marginTop: 2 },
   handleLine: { color: theme.color.brand, fontSize: 12, marginTop: 2 },
   iconBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surfaceSecondary, borderWidth: 1, borderColor: theme.color.border },
+  badge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: theme.color.error, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  badgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  criticalBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#F4D9D6', borderRadius: 12, padding: 12, marginTop: 14, borderWidth: 1, borderColor: '#E3B6B0' },
+  criticalBannerText: { flex: 1, fontSize: 13, color: '#B3261E', fontWeight: '600' },
   trialBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FBEFD0', borderRadius: 14, padding: 14, marginTop: 16, borderWidth: 1, borderColor: '#EBD9A6' },
   trialBannerExpired: { backgroundColor: '#F2DCDC', borderColor: '#E3BDBD' },
   trialBannerText: { flex: 1, fontSize: 13, fontWeight: '600', color: theme.color.warning },

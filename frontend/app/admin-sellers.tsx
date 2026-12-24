@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, TextInput, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
@@ -23,6 +23,7 @@ function timeAgo(iso?: string) {
 
 export default function AdminSellers() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string }>();
   const [sellers, setSellers] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState('');
@@ -33,12 +34,16 @@ export default function AdminSellers() {
   const [busy, setBusy] = useState(false);
   const [extendDays, setExtendDays] = useState('');
   const [planDays, setPlanDays] = useState('');
+  const [activeFilter, setActiveFilter] = useState<{ label: string; qs: string } | null>(null);
 
   const load = useCallback(async (q?: string) => {
     setLoading(true);
     try {
+      const qs = new URLSearchParams();
+      if (q) qs.set('q', q);
+      if (activeFilter) new URLSearchParams(activeFilter.qs).forEach((v, k) => qs.set(k, v));
       const [list, s] = await Promise.all([
-        adminApi(`/admin/sellers${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+        adminApi(`/admin/sellers${qs.toString() ? `?${qs.toString()}` : ''}`),
         adminApi('/admin/stats'),
       ]);
       setSellers(list.sellers);
@@ -49,6 +54,16 @@ export default function AdminSellers() {
     } finally {
       setLoading(false);
     }
+  }, [activeFilter]);
+
+  // Pick up a drill-down filter from the admin dashboard's stat cards
+  // (plan / expiring_within_days / suspended) the first time this screen
+  // opens with one in the URL.
+  React.useEffect(() => {
+    if (params.plan) setActiveFilter({ label: `Plan: ${params.plan}`, qs: `plan=${params.plan}` });
+    else if (params.expiring_within_days) setActiveFilter({ label: `Expiring within ${params.expiring_within_days} days`, qs: `expiring_within_days=${params.expiring_within_days}` });
+    else if (params.suspended) setActiveFilter({ label: 'Suspended', qs: `suspended=${params.suspended}` });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -220,6 +235,17 @@ export default function AdminSellers() {
         />
       </View>
 
+      {activeFilter ? (
+        <View style={styles.filterChipRow}>
+          <View style={styles.filterChip}>
+            <Text style={styles.filterChipText}>{activeFilter.label}</Text>
+            <Pressable testID="admin-sellers-clear-filter" onPress={() => setActiveFilter(null)}>
+              <Ionicons name="close-circle" size={16} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
       {loading ? (
         <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={theme.color.brand} /></View>
       ) : (
@@ -368,6 +394,9 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 20, fontWeight: '700', marginTop: 2 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: theme.color.surfaceSecondary, borderRadius: 12, marginHorizontal: 16, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1, borderColor: theme.color.border },
   searchInput: { flex: 1, fontSize: 14, color: theme.color.onSurface },
+  filterChipRow: { flexDirection: 'row', marginHorizontal: 16, marginTop: 10 },
+  filterChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: theme.color.brandTertiary, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  filterChipText: { fontSize: 12, fontWeight: '600', color: theme.color.brand },
   resultCount: { color: theme.color.onSurfaceMuted, fontSize: 12, marginBottom: 8 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 14, marginBottom: 8, borderWidth: 1, borderColor: theme.color.border },
   rowTitle: { fontWeight: '700', fontSize: 15 },

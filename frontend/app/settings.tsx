@@ -10,8 +10,13 @@ import { api, clearToken } from '@/src/api/client';
 export default function Settings() {
   const router = useRouter();
   const [me, setMe] = useState<any>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
-  const load = useCallback(async () => { setMe(await api('/me')); }, []);
+  const load = useCallback(async () => {
+    const [m, n]: any = await Promise.all([api('/me'), api('/notifications')]);
+    setMe(m);
+    setUnreadCount(n.unread_count);
+  }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   if (!me) {
@@ -98,6 +103,21 @@ export default function Settings() {
         </Pressable>
 
         <View style={{ height: 12 }} />
+        <Pressable testID="settings-notifications-btn" onPress={() => router.push('/notifications')} style={styles.card}>
+          <Ionicons name="notifications-outline" size={22} color={theme.color.brand} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.cardTitle}>Notifications</Text>
+            <Text style={styles.cardSub}>Notes from the NowSell team</Text>
+          </View>
+          {unreadCount > 0 ? (
+            <View style={styles.settingsBadge}>
+              <Text style={styles.settingsBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+            </View>
+          ) : null}
+          <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+        </Pressable>
+
+        <View style={{ height: 12 }} />
         <Pressable testID="settings-change-pin-btn" onPress={() => router.push('/change-pin')} style={styles.card}>
           <Ionicons name="keypad-outline" size={22} color={theme.color.brand} />
           <View style={{ flex: 1, marginLeft: 12 }}>
@@ -127,5 +147,7 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: theme.color.border },
   cardTitle: { fontSize: 15, fontWeight: '700' },
   cardSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
+  settingsBadge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: theme.color.error, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, marginRight: 8 },
+  settingsBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   logoutRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 },
 });

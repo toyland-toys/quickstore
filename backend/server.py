@@ -250,10 +250,11 @@ class HandleClaim(BaseModel):
 # falls back to the seller-storefront lookup for anything not on this list.
 # Kept in sync with frontend/nginx.conf's own copy of this same list by hand.
 RESERVED_HANDLES = {
-    "admin", "admin-coupons", "admin-domains", "admin-payment-settings", "admin-payments", "admin-plans",
-    "admin-sellers", "admin-settings", "basic-details", "change-pin", "custom-domain", "groups",
-    "metal-rates", "pay-upi", "pin-lock", "plans-billing", "product-types", "settings",
-    "storefront-preview", "support", "team-access", "team-join", "visitors", "catalog", "orders", "store",
+    "admin", "admin-coupons", "admin-domains", "admin-notifications", "admin-payment-settings",
+    "admin-payments", "admin-plans", "admin-sellers", "admin-settings", "basic-details", "change-pin",
+    "custom-domain", "groups", "metal-rates", "notifications", "pay-upi", "pin-lock", "plans-billing",
+    "product-types", "settings", "storefront-preview", "support", "team-access", "team-join", "visitors",
+    "catalog", "orders", "store",
 }
 
 class ShopCustomization(BaseModel):
@@ -559,6 +560,72 @@ async def support_contact(user=Depends(current_user)):
         "whatsapp_number": contact["whatsapp_number"] or None,
         "email": contact["email"] or None,
     }
+
+# ---------- Notifications (admin broadcasts to sellers) ----------
+# An admin message to one seller, a plan's worth of sellers, or everyone --
+# e.g. a planned maintenance window, a billing issue, a new feature. Two
+# collections: `notifications` (the message + who it's for) and
+# `notification_reads` (per-seller read/dismiss state, created lazily the
+# first time a seller sees or dismisses one -- no row needed for a seller
+# who's never looked). Priority "critical" additionally shows as a banner
+# at the top of the app until the seller dismisses it; "standard" only ever
+# shows inside the Notifications screen.
+
+def _notification_audience_query(user: Dict[str, Any]) -> Dict[str, Any]:
+    plan_key = (user.get("subscription") or {}).get("plan", plans.FREE)
+    return {
+        "active": True,
+        "$or": [
+            {"audience_type": "all"},
+            {"audience_type": "plan", "audience_plan": plan_key},
+            {"audience_type": "sellers", "audience_seller_ids": user["id"]},
+        ],
+    }
+
+@api.get("/notifications")
+async def list_my_notifications(user=Depends(current_user)):
+    notifications = await db.notifications.find(
+        _notification_audience_query(user), {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+    ids = [n["id"] for n in notifications]
+    reads = await db.notification_reads.find(
+        {"seller_id": user["id"], "notification_id": {"$in": ids}}, {"_id": 0}
+    ).to_list(len(ids))
+    read_by_id = {r["notification_id"]: r for r in reads}
+    unread_count = 0
+    for n in notifications:
+        r = read_by_id.get(n["id"])
+        n["read"] = bool(r and r.get("read_at"))
+        n["dismissed"] = bool(r and r.get("dismissed_at"))
+        if not n["read"]:
+            unread_count += 1
+        del n["audience_type"], n["audience_plan"], n["audience_seller_ids"], n["active"]
+    return {"unread_count": unread_count, "notifications": notifications}
+
+@api.post("/notifications/mark-all-read")
+async def mark_all_notifications_read(user=Depends(current_user)):
+    ids = [n["id"] for n in await db.notifications.find(
+        _notification_audience_query(user), {"_id": 0, "id": 1}
+    ).to_list(200)]
+    for notification_id in ids:
+        await db.notification_reads.update_one(
+            {"notification_id": notification_id, "seller_id": user["id"]},
+            {"$set": {"read_at": now_iso()}, "$setOnInsert": {"dismissed_at": None}},
+            upsert=True,
+        )
+    return {"ok": True}
+
+@api.post("/notifications/{notification_id}/dismiss")
+async def dismiss_notification(notification_id: str, user=Depends(current_user)):
+    """Closes a critical notification's home-screen banner. It stays visible
+    (marked read) in the Notifications screen -- dismiss only hides the
+    banner, permanently, for this seller."""
+    await db.notification_reads.update_one(
+        {"notification_id": notification_id, "seller_id": user["id"]},
+        {"$set": {"dismissed_at": now_iso(), "read_at": now_iso()}},
+        upsert=True,
+    )
+    return {"ok": True}
 
 # ---------- Custom domain requests (Enterprise) ----------
 # Mapping a seller's own domain (e.g. www.zeetoys.com) onto their storefront
@@ -1493,6 +1560,64 @@ async def admin_remove_domain_mapping(request_id: str, body: AdminDomainRequestA
     await db.users.update_one({"id": req["seller_id"], "custom_domain": req["domain"]}, {"$set": {"custom_domain": None}})
     return {"ok": True}
 
+class AdminNotificationIn(BaseModel):
+    text: str
+    priority: str  # "critical" | "standard"
+    audience_type: str  # "all" | "plan" | "sellers"
+    audience_plan: Optional[str] = None
+    audience_seller_ids: List[str] = []
+
+@api.post("/admin/notifications")
+async def admin_send_notification(body: AdminNotificationIn, s: Dict[str, Any] = Depends(require_admin)):
+    if not body.text.strip():
+        raise HTTPException(400, "Message text is required")
+    if body.priority not in ("critical", "standard"):
+        raise HTTPException(400, "priority must be 'critical' or 'standard'")
+    if body.audience_type == "plan":
+        if not body.audience_plan or body.audience_plan not in await plan_store.catalogue(db, include_inactive=True):
+            raise HTTPException(400, "audience_plan must be a known plan key")
+        recipient_count = await db.users.count_documents({"subscription.plan": body.audience_plan})
+    elif body.audience_type == "sellers":
+        seller_ids = list(dict.fromkeys(body.audience_seller_ids))  # dedupe, keep order
+        if not seller_ids:
+            raise HTTPException(400, "Select at least one seller")
+        recipient_count = await db.users.count_documents({"id": {"$in": seller_ids}})
+    elif body.audience_type == "all":
+        seller_ids = []
+        recipient_count = await db.users.count_documents({})
+    else:
+        raise HTTPException(400, "audience_type must be 'all', 'plan', or 'sellers'")
+    doc = {
+        "id": gen_id(),
+        "text": body.text.strip(),
+        "priority": body.priority,
+        "audience_type": body.audience_type,
+        "audience_plan": body.audience_plan if body.audience_type == "plan" else None,
+        "audience_seller_ids": seller_ids if body.audience_type == "sellers" else [],
+        "active": True,
+        "created_at": now_iso(),
+        "recipient_count": recipient_count,
+    }
+    await db.notifications.insert_one(dict(doc))
+    return doc
+
+@api.get("/admin/notifications")
+async def admin_list_notifications(s: Dict[str, Any] = Depends(require_admin)):
+    notifications = await db.notifications.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    for n in notifications:
+        n["read_count"] = await db.notification_reads.count_documents({"notification_id": n["id"], "read_at": {"$ne": None}})
+    return notifications
+
+@api.delete("/admin/notifications/{notification_id}")
+async def admin_retract_notification(notification_id: str, s: Dict[str, Any] = Depends(require_admin)):
+    """Stops showing this notification to anyone who hasn't already loaded
+    it -- for fixing a mistaken send. It was already pushed, so this can't
+    un-notify someone who's seen it; use it for typos/wrong-audience sends."""
+    res = await db.notifications.update_one({"id": notification_id}, {"$set": {"active": False}})
+    if res.matched_count == 0:
+        raise HTTPException(404, "Notification not found")
+    return {"ok": True}
+
 # ---------- Admin: seller management ----------
 def _extract_storage_key(image_url: Optional[str]) -> Optional[str]:
     """Reverse of build_public_url: pull the storage key back out of a proxy
@@ -1556,8 +1681,13 @@ def _seller_summary(user: Dict[str, Any], catalogue: Dict[str, Any]) -> Dict[str
 
 @api.get("/admin/sellers")
 async def admin_list_sellers(
-    q: Optional[str] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)
+    q: Optional[str] = None, plan: Optional[str] = None, expiring_within_days: Optional[int] = None,
+    suspended: Optional[bool] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin),
 ):
+    """`plan`, `expiring_within_days`, and `suspended` back the admin
+    dashboard's drill-down links (tap "Standard: 12 sellers", or "Expiring
+    in 30 days: 4 sellers", and land here pre-filtered) -- plain filters on
+    top of the normal search."""
     query: Dict[str, Any] = {}
     if q:
         query["$or"] = [
@@ -1565,6 +1695,15 @@ async def admin_list_sellers(
             {"handle": {"$regex": re.escape(q), "$options": "i"}},
             {"shop.title": {"$regex": re.escape(q), "$options": "i"}},
         ]
+    if plan:
+        query["subscription.plan"] = plan
+    if suspended is not None:
+        query["is_suspended"] = suspended
+    if expiring_within_days is not None:
+        now = datetime.now(timezone.utc)
+        cutoff = (now + timedelta(days=expiring_within_days)).isoformat()
+        query["subscription.status"] = {"$in": [entitlement.ACTIVE, entitlement.GRACE_PERIOD]}
+        query["subscription.period_end"] = {"$ne": None, "$gte": now.isoformat(), "$lte": cutoff}
     limit = max(1, min(limit, 200))
     total = await db.users.count_documents(query)
     cur = db.users.find(query, {"_id": 0}).sort("created_at", -1).skip(max(0, offset)).limit(limit)
@@ -1700,6 +1839,12 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
         plan_counts[key] * plan["price_inr_month"]
         for key, plan in catalogue.items() if not plan.get("is_free")
     )
+    now = datetime.now(timezone.utc)
+    expiring_cutoff = (now + timedelta(days=30)).isoformat()
+    expiring_within_30_days = await db.users.count_documents({
+        "subscription.status": {"$in": [entitlement.ACTIVE, entitlement.GRACE_PERIOD]},
+        "subscription.period_end": {"$ne": None, "$gte": now.isoformat(), "$lte": expiring_cutoff},
+    })
     return {
         "total_sellers": total_sellers,
         "sellers_by_plan": plan_counts,
@@ -1709,6 +1854,10 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
         "sellers_with_handle": await db.users.count_documents({"handle": {"$ne": None}}),
         "suspended_sellers": await db.users.count_documents({"is_suspended": True}),
         "estimated_mrr_inr": estimated_mrr_inr,
+        "expiring_within_30_days": expiring_within_30_days,
+        "pending_payment_requests": await db.payment_requests.count_documents({"status": "pending"}),
+        "pending_domain_requests": await db.domain_requests.count_documents({"status": "pending"}),
+        "active_custom_domains": await db.domain_requests.count_documents({"status": "active"}),
     }
 
 # ---------- Billing (Apple / Google Play subscriptions) ----------
