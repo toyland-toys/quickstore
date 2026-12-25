@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <meta name="robots" content="noindex" />
 <meta name="referrer" content="no-referrer" />
-<title>Order #{{ order.order_no }} - {{ shop.title or handle }}</title>
+<title>{{ t('Order #{0}', order.order_no) }} - {{ shop.title or handle }}</title>
 <style>
 :root{--brand:{{ shop.bg_color or '#C25B4E' }};--ink:#1A1A1A;--mute:#5F5F5D;--border:#E5E5E3;--ok:#317159;--err:#B94A4A}
 *{box-sizing:border-box}
@@ -43,38 +43,38 @@ input,textarea{width:100%;padding:12px;border:1px solid var(--border);border-rad
 <body>
 <main>
   {% if shop_url %}<a href="{{ shop_url }}">{{ shop.title or handle }}</a>{% else %}{{ shop.title }}{% endif %}
-  <h1>Order #{{ order.order_no }}</h1>
-  <div class="status {{ order.status }}">{{ {'Pending': 'Waiting for the seller to accept', 'Accepted': 'Accepted, being prepared', 'Shipped': 'On its way', 'Delivered': 'Delivered', 'Cancelled': 'Cancelled'}[order.status] }}</div>
+  <h1>{{ t('Order #{0}', order.order_no) }}</h1>
+  <div class="status {{ order.status }}">{{ {'Pending': t('Waiting for the seller to accept'), 'Accepted': t('Accepted, being prepared'), 'Shipped': t('On its way'), 'Delivered': t('Delivered'), 'Cancelled': t('Cancelled')}[order.status] }}</div>
 
   {% if order.payment_status == 'paid' %}
-  <section><h2>Payment</h2><div class="status">Paid. Thank you!</div></section>
+  <section><h2>{{ t('Payment') }}</h2><div class="status">{{ t('Paid. Thank you!') }}</div></section>
   {% elif upi %}
   <section id="pay">
-    <h2>Pay {{ order.total|money('INR') }} to {{ upi.name }}</h2>
-    {% if order.payment_status == 'claimed' %}<p class="status">You sent reference {{ order.payment_ref }}. The seller is checking it.</p>{% endif %}
-    <a class="btn" href="{{ upi.link }}">Pay with a UPI app</a>
-    <img class="qr" src="{{ upi.qr }}" alt="UPI QR code for this order" />
-    <p class="mute" style="text-align:center">Scan with any UPI app, or pay to <b>{{ upi.id }}</b></p>
+    <h2>{{ t('Pay {0} to {1}', order.total|money('INR'), upi.name) }}</h2>
+    {% if order.payment_status == 'claimed' %}<p class="status">{{ t('You sent reference {0}. The seller is checking it.', order.payment_ref) }}</p>{% endif %}
+    <a class="btn" href="{{ upi.link }}">{{ t('Pay with a UPI app') }}</a>
+    <img class="qr" src="{{ upi.qr }}" alt="{{ t('UPI QR code for this order') }}" />
+    <p class="mute" style="text-align:center">{{ t('Scan with any UPI app, or pay to:') }} <b>{{ upi.id }}</b></p>
     <form id="pay-form">
-      <label for="ref">After paying, enter the UPI reference number</label>
-      <input id="ref" required maxlength="40" autocomplete="off" placeholder="12 digits, from your payment app" value="{{ order.payment_ref or '' }}" />
-      <button class="btn" type="submit">I have paid</button>
+      <label for="ref">{{ t('After paying, enter the UPI reference number') }}</label>
+      <input id="ref" required maxlength="40" autocomplete="off" placeholder="{{ t('12 digits, from your payment app') }}" value="{{ order.payment_ref or '' }}" />
+      <button class="btn" type="submit">{{ t('I have paid') }}</button>
       <p class="msg" role="status"></p>
     </form>
-    <p class="mute">You are paying the seller directly. NowSell doesn't handle this money.</p>
+    <p class="mute">{{ t('You are paying the seller directly. NowSell does not handle this money.') }}</p>
   </section>
   {% endif %}
 
   {% if to_review or reviewed %}
   <section>
-    <h2>{{ 'How was it?' if to_review else 'Reviews' }}</h2>
-    {% if not to_review %}<p class="mute" style="margin:0">Thanks for your review.</p>{% endif %}
+    <h2>{{ t('How was it?') if to_review else t('Reviews') }}</h2>
+    {% if not to_review %}<p class="mute" style="margin:0">{{ t('Thanks for your review.') }}</p>{% endif %}
     {% for pid, title in to_review.items() %}
     <form class="review" data-product="{{ pid }}">
       <b>{{ title }}</b>
-      <div class="stars" role="group" aria-label="Rating">{% for n in range(1, 6) %}<button type="button" data-n="{{ n }}" aria-label="{{ n }} out of 5">★</button>{% endfor %}</div>
-      <textarea rows="2" maxlength="1000" aria-label="Your review" placeholder="What did you think? (optional)"></textarea>
-      <button class="btn" type="submit">Send review</button>
+      <div class="stars" role="group" aria-label="{{ t('Rating') }}">{% for n in range(1, 6) %}<button type="button" data-n="{{ n }}" aria-label="{{ n }} / 5">★</button>{% endfor %}</div>
+      <textarea rows="2" maxlength="1000" aria-label="{{ t('Your review') }}" placeholder="{{ t('What did you think? (optional)') }}"></textarea>
+      <button class="btn" type="submit">{{ t('Send review') }}</button>
       <p class="msg" role="status"></p>
     </form>
     {% endfor %}
@@ -82,42 +82,43 @@ input,textarea{width:100%;padding:12px;border:1px solid var(--border);border-rad
   {% endif %}
 
   <section>
-    <h2>Updates</h2>
+    <h2>{{ t('Updates') }}</h2>
     <ol class="steps">
-      {% for h in history %}<li class="{{ h.status }}"><b>{{ 'Placed' if loop.first and h.status == 'Pending' else h.status }}</b> <span class="mute" data-at="{{ h.at }}">{{ h.at[:10] }}</span>{% if h.note %}<br>{{ h.note }}{% endif %}</li>{% endfor %}
+      {% for h in history %}<li class="{{ h.status }}"><b>{{ t('Placed') if loop.first and h.status == 'Pending' else t(h.status) }}</b> <span class="mute" data-at="{{ h.at }}">{{ h.at[:10] }}</span>{% if h.note %}<br>{{ h.note }}{% endif %}</li>{% endfor %}
     </ol>
   </section>
 
   <section>
-    <h2>Items</h2>
+    <h2>{{ t('Items') }}</h2>
     {% for it in order['items'] %}
     <div class="row"><span>{{ it.quantity }} × {{ it.title }}{% if it.options %}<br><span class="mute">{{ options_label(it.options) }}</span>{% endif %}</span><span>{{ (it.price_at_purchase * it.quantity)|money(order.currency) }}</span></div>
     {% endfor %}
-    <div class="row mute" style="border-top:1px solid var(--border);margin-top:8px;padding-top:12px"><span>Subtotal</span><span>{{ order.subtotal|money(order.currency) }}</span></div>
-    {% if order.discount %}<div class="row mute"><span>Discount ({{ order.discount_code }})</span><span>−{{ order.discount|money(order.currency) }}</span></div>{% endif %}
-    {% if order.delivery_fee %}<div class="row mute"><span>Delivery</span><span>{{ order.delivery_fee|money(order.currency) }}</span></div>{% endif %}
-    <div class="row total"><span>Total</span><span>{{ order.total|money(order.currency) }}</span></div>
-    {% if order.invoice %}<a class="btn" href="/api/track/{{ token }}/invoice">View invoice</a>{% endif %}
+    <div class="row mute" style="border-top:1px solid var(--border);margin-top:8px;padding-top:12px"><span>{{ t('Subtotal') }}</span><span>{{ order.subtotal|money(order.currency) }}</span></div>
+    {% if order.discount %}<div class="row mute"><span>{{ t('Discount ({0})', order.discount_code) }}</span><span>−{{ order.discount|money(order.currency) }}</span></div>{% endif %}
+    {% if order.delivery_fee %}<div class="row mute"><span>{{ t('Delivery') }}</span><span>{{ order.delivery_fee|money(order.currency) }}</span></div>{% endif %}
+    <div class="row total"><span>{{ t('Total') }}</span><span>{{ order.total|money(order.currency) }}</span></div>
+    {% if order.invoice %}<a class="btn" href="/api/track/{{ token }}/invoice">{{ t('View invoice') }}</a>{% endif %}
   </section>
 
   <section>
-    <h2>Delivery</h2>
+    <h2>{{ t('Delivery') }}</h2>
     <div>{{ order.buyer_name }}<br>{{ order.buyer_mobile }}{% if order.buyer_address %}<br><span style="white-space:pre-wrap">{{ order.buyer_address }}</span>{% endif %}</div>
-    {% if order.note %}<p class="mute">Note: {{ order.note }}</p>{% endif %}
+    {% if order.note %}<p class="mute">{{ t('Note') }}: {{ order.note }}</p>{% endif %}
     {% set wa = (shop.whatsapp_number or '')|replace('+','')|replace(' ','') %}
-    {% if wa %}<a class="btn wa" href="https://wa.me/{{ wa }}?text={{ ('Hi, about my order #' ~ order.order_no)|urlencode }}" target="_blank" rel="noopener">Message the seller on WhatsApp</a>{% endif %}
+    {% if wa %}<a class="btn wa" href="https://wa.me/{{ wa }}?text={{ t('Hi, about my order #{0}', order.order_no)|urlencode }}" target="_blank" rel="noopener">{{ t('Message the seller on WhatsApp') }}</a>{% endif %}
   </section>
-  <p class="mute">Keep this link private: anyone who has it can see this order.</p>
+  <p class="mute">{{ t('Keep this link private: anyone who has it can see this order.') }}</p>
 </main>
 <script nonce="{{ csp_nonce }}">
-document.querySelectorAll('[data-at]').forEach(el=>{ el.textContent = new Date(el.dataset.at).toLocaleString([], {dateStyle:'medium', timeStyle:'short'}); });
+{% include 'translate.js' %}
+document.querySelectorAll('[data-at]').forEach(el=>{ el.textContent = new Date(el.dataset.at).toLocaleString(document.documentElement.lang, {dateStyle:'medium', timeStyle:'short'}); });
 async function send(form, path, body){
   const button = form.querySelector('[type=submit]'), msg = form.querySelector('.msg');
   button.disabled = true; msg.className = 'msg'; msg.textContent = '';
   try{
     const r = await fetch({{ ('/api/track/' ~ token)|tojson }} + path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
     const data = await r.json().catch(()=>({}));
-    if(!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.');
+    if(!r.ok) throw new Error(Tmatch(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.'));
     return true;
   }catch(e){ msg.className = 'msg err'; msg.textContent = e.message; button.disabled = false; return false; }
 }
@@ -133,9 +134,9 @@ document.querySelectorAll('.review').forEach(form=>{
   });
   form.addEventListener('submit', async e=>{
     e.preventDefault();
-    if(!rating){ const m = form.querySelector('.msg'); m.className='msg err'; m.textContent='Tap a star first'; return; }
+    if(!rating){ const m = form.querySelector('.msg'); m.className='msg err'; m.textContent=T('Tap a star first'); return; }
     if(await send(form, '/reviews', {product_id: form.dataset.product, rating, text: form.querySelector('textarea').value}))
-      form.querySelector('.msg').textContent = 'Thanks for your review.';
+      form.querySelector('.msg').textContent = T('Thanks for your review.');
   });
 });
 </script>

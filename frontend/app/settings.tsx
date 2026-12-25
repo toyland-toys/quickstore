@@ -62,7 +62,7 @@ export default function Settings() {
             <MenuRow testID="settings-custom-domain-btn" icon="globe-outline" title="Custom domain" sub="Use your own domain instead of a NowSell handle (Enterprise)" onPress={() => router.push('/custom-domain')} />
           </>
         ) : null}
-        <MenuRow testID="settings-language-btn" icon="language-outline" title="Language" sub="English or हिन्दी" onPress={() => router.push('/language')} />
+        <MenuRow testID="settings-language-btn" icon="language-outline" title="Language" sub="For the app and your shop" onPress={() => router.push('/language')} />
         <MenuRow testID="settings-support-btn" icon="help-buoy-outline" title="Contact support" sub="WhatsApp us, or email as a backup" onPress={() => router.push('/support')} />
         <MenuRow
           testID="settings-notifications-btn" icon="notifications-outline" title="Notifications" sub="Notes from the NowSell team" onPress={() => router.push('/notifications')}

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import * as DocumentPicker from 'expo-document-picker';
 import { theme } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { apiUrl } from '@/src/config';
@@ -9,6 +8,7 @@ import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { Screen, ui } from '@/src/components/ui';
 import { Text } from '@/src/i18n';
 import { money } from '@/src/session';
+import { pickCsv } from '@/src/utils/pickCsv';
 import { notify } from '@/src/utils/alert';
 import { download } from '@/src/utils/download';
 
@@ -33,13 +33,10 @@ export default function BulkUpload() {
 
   const pick = async () => {
     try {
-      const r = await DocumentPicker.getDocumentAsync({ type: Platform.OS === 'ios' ? ['public.comma-separated-values-text', 'public.plain-text'] : ['text/csv', 'text/comma-separated-values', 'text/plain', 'application/vnd.ms-excel'] });
-      if (r.canceled) return;
-      const asset = r.assets[0];
-      if (!/\.(csv|txt)$/i.test(asset.name)) { notify('That is not a CSV file', 'In Excel or Google Sheets, save or download the sheet as CSV, then choose that file.'); return; }
-      const csv = asset.file ? await asset.file.text() : await (await fetch(asset.uri)).text();
-      setFile({ name: asset.name, csv }); setCheck(null);
-      await send(csv, true);
+      const picked = await pickCsv();
+      if (!picked) return;
+      setFile(picked); setCheck(null);
+      await send(picked.csv, true);
     } catch (e: any) { notify('Could not read that file', e.message); }
   };
 

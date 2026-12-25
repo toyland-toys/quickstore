@@ -36,6 +36,10 @@ export default function PhoneScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <View style={styles.body}>
+          <Pressable testID="phone-language-btn" hitSlop={10} style={styles.language} onPress={() => router.push('/language')}>
+            <Ionicons name="language-outline" size={18} color={theme.color.brand} />
+            <Text raw style={{ color: theme.color.brand, fontWeight: '700' }}>Language / भाषा</Text>
+          </Pressable>
           <View style={styles.logoCircle}>
             <Ionicons name="storefront" size={28} color={theme.color.brand} />
           </View>
@@ -64,6 +68,7 @@ export default function PhoneScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.color.surface },
+  language: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -16, marginBottom: 16 },
   body: { flex: 1, paddingHorizontal: 20, paddingTop: 32 },
   logoCircle: { width: 56, height: 56, borderRadius: 28, backgroundColor: theme.color.brandTertiary, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   title: { fontSize: 28, fontWeight: '700', color: theme.color.onSurface },

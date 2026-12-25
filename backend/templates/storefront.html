@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="{{ 'dark' if shop.theme == 'dark' else 'light' }}">
+<html lang="{{ lang }}" data-theme="{{ 'dark' if shop.theme == 'dark' else 'light' }}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
@@ -78,7 +78,8 @@ header.banner .inner{position:relative;z-index:1}
 .shop-meta{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap}
 .chip-stat{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.18);
   border:1px solid rgba(255,255,255,.25);padding:5px 12px;border-radius:999px;font-size:13px;backdrop-filter:blur(4px)}
-button.chip-stat{color:#fff;font:inherit;font-size:13px;cursor:pointer}
+button.chip-stat,select.chip-stat{color:#fff;font:inherit;font-size:13px;cursor:pointer}
+select.lang option{color:#1A1A1A}
 
 .search-wrap{position:sticky;top:0;z-index:30;background:var(--search-bg);backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--border)}
 .search-row{display:flex;gap:8px;padding:10px 0;align-items:center}
@@ -274,11 +275,12 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
       </div>
     </div>
     <div class="shop-meta">
-      <span class="chip-stat">📦 {{ products|length }} products</span>
+      <span class="chip-stat">📦 {{ t('{0} products', products|length) }}</span>
       {% if shop.whatsapp_number %}<a class="chip-stat" href="https://wa.me/{{ shop.whatsapp_number|replace('+','')|replace(' ','') }}" target="_blank" rel="noopener">💬 WhatsApp</a>{% endif %}
-      {% if shop.maps_url %}<a class="chip-stat" href="{{ shop.maps_url }}" target="_blank" rel="noopener">📍 Directions</a>{% endif %}
-      <button class="chip-stat" id="my-orders-btn" type="button" hidden>🧾 My orders</button>
-      <button class="chip-stat" id="share-catalog-btn" type="button" data-testid="share-catalog-btn">{{ share_icon(13) }} Share</button>
+      {% if shop.maps_url %}<a class="chip-stat" href="{{ shop.maps_url }}" target="_blank" rel="noopener">📍 {{ t('Directions') }}</a>{% endif %}
+      <button class="chip-stat" id="my-orders-btn" type="button" hidden>🧾 {{ t('My orders') }}</button>
+      <button class="chip-stat" id="share-catalog-btn" type="button" data-testid="share-catalog-btn">{{ share_icon(13) }} {{ t('Share') }}</button>
+      {% if languages %}<select class="chip-stat lang" id="lang" aria-label="{{ t('Language') }}">{% for l in languages %}<option value="{{ l.code }}"{% if l.code == lang %} selected{% endif %}>{{ l.name }}</option>{% endfor %}</select>{% endif %}
     </div>
   </div>
 </header>
@@ -288,15 +290,15 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
     <div class="search-row">
       <div class="search">
         <span aria-hidden="true">🔎</span>
-        <input id="q" type="search" placeholder="Search products" autocomplete="off" />
+        <input id="q" type="search" placeholder="{{ t('Search products') }}" autocomplete="off" />
       </div>
       <button class="cart-btn" id="cart-open" type="button" data-testid="open-cart-btn">
-        Cart <span class="badge" id="cart-badge">0</span>
+        {{ t('Cart') }} <span class="badge" id="cart-badge">0</span>
       </button>
     </div>
     {% if groups %}
     <div class="chips" id="chips" role="tablist">
-      <button class="chip active" data-group="" role="tab">All</button>
+      <button class="chip active" data-group="" role="tab">{{ t('All') }}</button>
       {% for g in groups %}<button class="chip" data-group="{{ g.id }}" role="tab">{{ g.name }}</button>{% endfor %}
     </div>
     {% endif %}
@@ -306,12 +308,12 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
 <main class="container">
   {% if products|length > 1 %}
   <div class="sort-row">
-    <select class="sort" id="sort" aria-label="Sort products">
-        <option value="">Newest</option>
-        <option value="low">Price: low to high</option>
-        <option value="high">Price: high to low</option>
-        <option value="name">Name: A to Z</option>
-        <option value="rating">Top rated</option>
+    <select class="sort" id="sort" aria-label="{{ t('Sort products') }}">
+        <option value="">{{ t('Newest') }}</option>
+        <option value="low">{{ t('Price: low to high') }}</option>
+        <option value="high">{{ t('Price: high to low') }}</option>
+        <option value="name">{{ t('Name: A to Z') }}</option>
+        <option value="rating">{{ t('Top rated') }}</option>
       </select>
   </div>
   {% endif %}
@@ -319,22 +321,22 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
     {% for p in products %}
     <article class="card" data-id="{{ p.id }}" data-group="{{ p.group_id or '' }}" data-title-lc="{{ (p.title or '')|lower }}" data-desc-lc="{{ (p.description or '')|lower }}">
       <div class="ph">
-        {% if p.image_urls and p.image_urls[0] %}<img loading="lazy" src="{{ p.image_urls[0] }}" alt="{{ p.title|e }}" />{% else %}<span>No image</span>{% endif %}
+        {% if p.image_urls and p.image_urls[0] %}<img loading="lazy" src="{{ p.image_urls[0] }}" alt="{{ p.title|e }}" />{% else %}<span>{{ t('No image') }}</span>{% endif %}
         {% if p.image_urls and p.image_urls|length > 1 %}<span class="count">+{{ p.image_urls|length - 1 }}</span>{% endif %}
       </div>
       <div class="body">
-        <button class="share-ic" data-act="share" data-id="{{ p.id }}" type="button" aria-label="Share this product">{{ share_icon() }}</button>
-        <span class="status s-{{ p.status.split(' ')[0] }}">{{ p.status }}</span>
+        <button class="share-ic" data-act="share" data-id="{{ p.id }}" type="button" aria-label="{{ t('Share this product') }}">{{ share_icon() }}</button>
+        <span class="status s-{{ p.status.split(' ')[0] }}">{{ t(p.status) }}</span>
         <h3>{{ p.title }}</h3>
         <div class="price">{{ p.price|money(currency) }}{% if p.compare_at_price %} <s>{{ p.compare_at_price|money(currency) }}</s>{% endif %}</div>
-        {% if p.rating_count %}<div class="stars" aria-label="Rated {{ p.rating }} out of 5">★ {{ p.rating }} <span>({{ p.rating_count }})</span></div>{% endif %}
-        <div class="moq">Min. order: {{ p.min_quantity }}</div>
+        {% if p.rating_count %}<div class="stars" aria-label="{{ t('Rated {0} out of 5', p.rating) }}">★ {{ p.rating }} <span>({{ p.rating_count }})</span></div>{% endif %}
+        <div class="moq">{{ t('Min. order: {0}', p.min_quantity) }}</div>
         <div class="add-slot" data-id="{{ p.id }}"></div>
       </div>
     </article>
     {% endfor %}
   </div>
-  {% if not products %}<p style="text-align:center;color:var(--mute);padding:48px">This shop hasn't listed any products yet.</p>{% endif %}
+  {% if not products %}<p style="text-align:center;color:var(--mute);padding:48px">{{ t('This shop has no products yet.') }}</p>{% endif %}
 </main>
 
 <footer class="site-foot">
@@ -347,7 +349,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
         {% if shop.address %}<div class="foot-row"><span class="ic">📍</span><p>{{ shop.address }}</p></div>{% endif %}
       </div>
       <div>
-        <h4>Contact</h4>
+        <h4>{{ t('Contact') }}</h4>
         {% if shop.mobile_primary or shop.whatsapp_number %}<div class="foot-row"><span class="ic">📱</span><a href="tel:{{ (shop.mobile_primary or shop.whatsapp_number)|replace(' ','') }}">{{ shop.mobile_primary or shop.whatsapp_number }}</a></div>{% endif %}
         {% if shop.mobile_secondary %}<div class="foot-row"><span class="ic">📱</span><a href="tel:{{ shop.mobile_secondary|replace(' ','') }}">{{ shop.mobile_secondary }}</a></div>{% endif %}
         {% if shop.landline %}<div class="foot-row"><span class="ic">☎</span><a href="tel:{{ shop.landline|replace(' ','') }}">{{ shop.landline }}</a></div>{% endif %}
@@ -356,7 +358,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
       </div>
       {% if shop.facebook_url or shop.instagram_url or shop.youtube_url or shop.twitter_url %}
       <div>
-        <h4>Follow us</h4>
+        <h4>{{ t('Follow us') }}</h4>
         {% for label, url in [('Facebook', shop.facebook_url), ('Instagram', shop.instagram_url), ('YouTube', shop.youtube_url), ('X', shop.twitter_url)] if url %}
         <div class="foot-row"><a href="{{ url }}" target="_blank" rel="noopener">{{ label }}</a></div>
         {% endfor %}
@@ -364,12 +366,12 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
       {% endif %}
       {% if shop.maps_url %}
       <div>
-        <h4>Find us</h4>
-        <div class="foot-row"><span class="ic">🗺</span><a href="{{ shop.maps_url }}" target="_blank" rel="noopener">Open in Google Maps</a></div>
+        <h4>{{ t('Find us') }}</h4>
+        <div class="foot-row"><span class="ic">🗺</span><a href="{{ shop.maps_url }}" target="_blank" rel="noopener">{{ t('Open in Google Maps') }}</a></div>
       </div>
       {% endif %}
     </div>
-    <div class="foot-bottom">© {{ seller.handle }} · Powered by NowSell</div>
+    <div class="foot-bottom">© {{ seller.handle }} · {{ t('Powered by NowSell') }}</div>
   </div>
 </footer>
 
@@ -378,33 +380,33 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
 <!-- Cart Drawer -->
 <aside class="drawer" id="drawer" aria-hidden="true">
   <div class="dh">
-    <h2 id="d-title">Your cart</h2>
-    <button id="cart-close" aria-label="Close" type="button">×</button>
+    <h2 id="d-title">{{ t('Your cart') }}</h2>
+    <button id="cart-close" aria-label="{{ t('Close') }}" type="button">×</button>
   </div>
   <div class="dbody" id="dbody"></div>
   <div class="form-wrap">
-    <h3 style="margin:0 0 4px">Delivery details</h3>
-    <p style="margin:0;color:var(--mute);font-size:13px">The seller will contact you to confirm payment.</p>
-    <label for="b-name">Full name</label><input id="b-name" required autocomplete="name" />
-    <label for="b-mobile">Mobile number</label><input id="b-mobile" required type="tel" autocomplete="tel" placeholder="+91…" />
-    {% if states %}<label for="b-state">State</label><select id="b-state" autocomplete="address-level1">
-      <option value="">Choose your state</option>
+    <h3 style="margin:0 0 4px">{{ t('Delivery details') }}</h3>
+    <p style="margin:0;color:var(--mute);font-size:13px">{{ t('The seller will contact you to confirm payment.') }}</p>
+    <label for="b-name">{{ t('Full name') }}</label><input id="b-name" required autocomplete="name" />
+    <label for="b-mobile">{{ t('Mobile number') }}</label><input id="b-mobile" required type="tel" autocomplete="tel" placeholder="+91…" />
+    {% if states %}<label for="b-state">{{ t('State') }}</label><select id="b-state" autocomplete="address-level1">
+      <option value="">{{ t('Choose your state') }}</option>
       {% for code, name in states|dictsort(by='value') %}<option value="{{ code }}">{{ name }}</option>{% endfor %}
     </select>{% endif %}
-    <label for="b-addr">Delivery address <span id="addr-opt" hidden>(optional)</span></label><textarea id="b-addr" required autocomplete="street-address" placeholder="Full address with pincode"></textarea>
-    <label for="b-note">Note to the seller (optional)</label><textarea id="b-note" maxlength="1000" style="min-height:56px"></textarea>
-    {% if has_discounts %}<label for="b-code">Discount code (optional)</label>
-    <div class="code-row"><input id="b-code" autocapitalize="characters" autocomplete="off" /><button class="btn btn-sec" id="apply-code" type="button">Apply</button></div>{% endif %}
+    <label for="b-addr">{{ t('Delivery address') }} <span id="addr-opt" hidden>{{ t('(optional)') }}</span></label><textarea id="b-addr" required autocomplete="street-address" placeholder="{{ t('Full address with pincode') }}"></textarea>
+    <label for="b-note">{{ t('Note to the seller (optional)') }}</label><textarea id="b-note" maxlength="1000" style="min-height:56px"></textarea>
+    {% if has_discounts %}<label for="b-code">{{ t('Discount code (optional)') }}</label>
+    <div class="code-row"><input id="b-code" autocapitalize="characters" autocomplete="off" /><button class="btn btn-sec" id="apply-code" type="button">{{ t('Apply') }}</button></div>{% endif %}
     <div id="summary" class="summary" aria-live="polite"></div>
-    <button class="btn btn-prim" id="submit-order" style="margin-top:20px;width:100%" type="button">Submit order</button>
-    <button class="btn btn-sec" id="back-cart" style="margin-top:8px;width:100%" type="button">Back to cart</button>
+    <button class="btn btn-prim" id="submit-order" style="margin-top:20px;width:100%" type="button">{{ t('Submit order') }}</button>
+    <button class="btn btn-sec" id="back-cart" style="margin-top:8px;width:100%" type="button">{{ t('Back to cart') }}</button>
   </div>
   <div class="foot" id="foot">
-    <div class="totals"><span>Total</span><b id="total"></b></div>
+    <div class="totals"><span>{{ t('Total') }}</span><b id="total"></b></div>
     <div class="actions">
-      <button class="btn btn-sec" id="pdf-btn" type="button">Download PDF</button>
-      <button class="btn btn-wa" id="wa-btn" type="button">WhatsApp order</button>
-      <button class="btn btn-prim" id="checkout-btn" type="button">Place order</button>
+      <button class="btn btn-sec" id="pdf-btn" type="button">{{ t('Download PDF') }}</button>
+      <button class="btn btn-wa" id="wa-btn" type="button">{{ t('WhatsApp order') }}</button>
+      <button class="btn btn-prim" id="checkout-btn" type="button">{{ t('Place order') }}</button>
     </div>
   </div>
 </aside>
@@ -412,15 +414,15 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
 <!-- Product Detail Modal -->
 <section class="pdp" id="pdp" aria-hidden="true">
   <div class="pdp-head">
-    <button id="pdp-close" aria-label="Back" type="button">←</button>
+    <button id="pdp-close" aria-label="{{ t('Back') }}" type="button">←</button>
     <strong id="pdp-headtitle"></strong>
-    <button id="pdp-share" aria-label="Share" type="button" style="background:transparent;border:0;cursor:pointer;color:inherit;display:flex;align-items:center">{{ share_icon(19) }}</button>
+    <button id="pdp-share" aria-label="{{ t('Share') }}" type="button" style="background:transparent;border:0;cursor:pointer;color:inherit;display:flex;align-items:center">{{ share_icon(19) }}</button>
   </div>
   <div class="pdp-body">
     <div class="carousel">
-      <button class="nav-arrow prev" id="car-prev" type="button" aria-label="Previous image">‹</button>
+      <button class="nav-arrow prev" id="car-prev" type="button" aria-label="{{ t('Previous image') }}">‹</button>
       <div class="carousel-track" id="carousel-track"></div>
-      <button class="nav-arrow next" id="car-next" type="button" aria-label="Next image">›</button>
+      <button class="nav-arrow next" id="car-next" type="button" aria-label="{{ t('Next image') }}">›</button>
       <div class="dots" id="carousel-dots"></div>
     </div>
     <div class="thumb-strip" id="thumb-strip"></div>
@@ -442,16 +444,16 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
 {% if shop.gate_enabled %}
 <div class="gate-bg"></div>
 <div class="gate" role="dialog" aria-labelledby="gate-title">
-  {% if not shop.gate_required %}<button class="gate-close" id="gate-close-btn" aria-label="Close" type="button">×</button>{% endif %}
-  <h2 id="gate-title">{{ shop.gate_title or 'Welcome!' }}</h2>
-  <p>{{ shop.gate_subtitle or ("Please share your name and mobile number to view this catalog." if shop.gate_required else "Share your details so we can keep you updated on new arrivals.") }}</p>
-  <label for="g-name">Your name{% if shop.gate_required %} <span style="color:var(--err)">*</span>{% endif %}</label>
+  {% if not shop.gate_required %}<button class="gate-close" id="gate-close-btn" aria-label="{{ t('Close') }}" type="button">×</button>{% endif %}
+  <h2 id="gate-title">{{ shop.gate_title or t('Welcome!') }}</h2>
+  <p>{{ shop.gate_subtitle or (t('Please share your name and mobile number to view this catalog.') if shop.gate_required else t('Share your details so we can keep you updated on new arrivals.')) }}</p>
+  <label for="g-name">{{ t('Your name') }}{% if shop.gate_required %} <span style="color:var(--err)">*</span>{% endif %}</label>
   <input id="g-name" autocomplete="name" />
-  <label for="g-mobile">Mobile number{% if shop.gate_required %} <span style="color:var(--err)">*</span>{% endif %}</label>
+  <label for="g-mobile">{{ t('Mobile number') }}{% if shop.gate_required %} <span style="color:var(--err)">*</span>{% endif %}</label>
   <input id="g-mobile" type="tel" autocomplete="tel" placeholder="+91…" />
   <div class="actions">
-    {% if not shop.gate_required %}<button class="btn btn-sec" id="gate-skip" type="button">Skip</button>{% endif %}
-    <button class="btn btn-prim" id="gate-submit" type="button" style="grid-column:auto">Continue</button>
+    {% if not shop.gate_required %}<button class="btn btn-sec" id="gate-skip" type="button">{{ t('Skip') }}</button>{% endif %}
+    <button class="btn btn-prim" id="gate-submit" type="button" style="grid-column:auto">{{ t('Continue') }}</button>
   </div>
 </div>
 {% endif %}
@@ -464,18 +466,22 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
      (Instagram included) -- this never shows there. -->
 <div class="share-sheet-bg" id="share-bg"></div>
 <div class="share-sheet" id="share-sheet">
-  <div class="share-head"><strong>Share</strong><button id="share-close" type="button" aria-label="Close">✕</button></div>
+  <div class="share-head"><strong>{{ t('Share') }}</strong><button id="share-close" type="button" aria-label="{{ t('Close') }}">✕</button></div>
   <div class="share-options">
     <button data-share-act="whatsapp" type="button">💬 WhatsApp</button>
     <button data-share-act="facebook" type="button">📘 Facebook</button>
-    <button data-share-act="instagram" type="button">📸 Instagram (copies link)</button>
-    <button data-share-act="copy" type="button">🔗 Copy link</button>
+    <button data-share-act="instagram" type="button">📸 {{ t('Instagram (copies link)') }}</button>
+    <button data-share-act="copy" type="button">🔗 {{ t('Copy link') }}</button>
   </div>
 </div>
 
 <script nonce="{{ csp_nonce }}" src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script nonce="{{ csp_nonce }}">
+{% include 'translate.js' %}
 const HANDLE = document.body.dataset.handle;
+document.getElementById('lang')?.addEventListener('change', e=>{
+  document.cookie = 'qs_lang='+e.target.value+';path=/;max-age=31536000;samesite=lax'; location.reload();
+});
 const SHOP_TITLE = {{ (shop.title or seller.handle)|tojson }};
 const WHATSAPP = {{ (shop.whatsapp_number or '')|tojson }};
 const GATE = {"enabled": {{ 'true' if shop.gate_enabled else 'false' }}, "required": {{ 'true' if shop.gate_required else 'false' }}};
@@ -530,12 +536,12 @@ document.getElementById('share-sheet').addEventListener('click', (e)=>{
   const act = b.dataset.shareAct;
   if (act === 'whatsapp') window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank');
   else if (act === 'facebook') window.open('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url), '_blank');
-  else if (act === 'instagram') { navigator.clipboard?.writeText(url).catch(()=>{}); toast('Link copied — paste it in Instagram'); }
-  else if (act === 'copy') { navigator.clipboard?.writeText(url).catch(()=>{}); toast('Link copied'); }
+  else if (act === 'instagram') { navigator.clipboard?.writeText(url).catch(()=>{}); toast(T('Link copied. Paste it in Instagram')); }
+  else if (act === 'copy') { navigator.clipboard?.writeText(url).catch(()=>{}); toast(T('Link copied')); }
   closeShare();
 });
 document.getElementById('share-catalog-btn')?.addEventListener('click', ()=>{
-  openShare(catalogShareUrl(), SHOP_TITLE, 'Check out ' + SHOP_TITLE);
+  openShare(catalogShareUrl(), SHOP_TITLE, T('Check out {0}', SHOP_TITLE));
 });
 document.getElementById('pdp-share')?.addEventListener('click', ()=>{
   if (!currentPdpId) return;
@@ -580,14 +586,14 @@ function renderAddSlots(){
     const id = slot.dataset.id; const p = PRODS_BY_ID[id]; if(!p) return;
     const n = qtyOf(cart, id), out = soldOut(p), choices = (p.options||[]).length > 0;
     if(choices && !out){
-      slot.innerHTML = '<button class="add" data-act="choose" data-id="'+id+'" type="button">'+(n ? n+' in cart' : 'Choose '+esc(p.options.map(o=>o.name.toLowerCase()).join(', ')))+'</button>';
+      slot.innerHTML = '<button class="add" data-act="choose" data-id="'+id+'" type="button">'+esc(n ? T('{0} in cart', n) : T('Choose {0}', p.options.map(o=>o.name).join(', ')))+'</button>';
     } else if(n){
       const i = cart.findIndex(l=>l.id===id);
-      slot.innerHTML = '<div class="qty"><button data-act="dec" data-line="'+i+'" type="button" aria-label="Less">−</button>'
-        +'<span class="n">'+n+' in cart</span><button data-act="inc" data-line="'+i+'" type="button" aria-label="More">+</button></div>';
+      slot.innerHTML = '<div class="qty"><button data-act="dec" data-line="'+i+'" type="button" aria-label="'+esc(T('Less'))+'">−</button>'
+        +'<span class="n">'+esc(T('{0} in cart', n))+'</span><button data-act="inc" data-line="'+i+'" type="button" aria-label="'+esc(T('More'))+'">+</button></div>';
     } else {
       slot.innerHTML = '<button class="add" data-act="add" data-id="'+id+'" '+(out?'disabled':'')+' type="button" data-testid="add-'+id+'">'
-        + (out ? 'Out of stock' : 'Add (min '+p.min_quantity+')') + '</button>';
+        + esc(out ? T('Out of stock') : T('Add (min {0})', p.min_quantity)) + '</button>';
     }
   });
 }
@@ -602,7 +608,7 @@ function renderCart(){
   const items = cartItems(), cart = loadCart();
   const body = document.getElementById('dbody'), foot = document.getElementById('foot');
   if(items.length === 0){
-    body.innerHTML = '<div class="empty">Your cart is empty.<br>Add products to get started.</div>';
+    body.innerHTML = '<div class="empty">'+esc(T('Your cart is empty. Add products to get started.'))+'</div>';
     foot.style.display = 'none';
   } else {
     foot.style.display = 'block';
@@ -611,9 +617,9 @@ function renderCart(){
       '<div class="row">'
       + (it.img ? '<img src="'+esc(it.img)+'" alt="">' : '<div class="ph2"></div>')
       + '<div class="info"><b>'+esc(it.title)+'</b>'+(optText(it.options)?'<span>'+esc(optText(it.options))+'</span><br>':'')+'<span>'+esc(money(it.price))+' × '+it.qty+'</span></div>'
-      + '<div class="qty"><button data-act="dec" data-line="'+it.i+'" type="button" aria-label="Less">−</button><span class="n">'+it.qty+'</span><button data-act="inc" data-line="'+it.i+'" type="button" aria-label="More">+</button></div>'
+      + '<div class="qty"><button data-act="dec" data-line="'+it.i+'" type="button" aria-label="'+esc(T('Less'))+'">−</button><span class="n">'+it.qty+'</span><button data-act="inc" data-line="'+it.i+'" type="button" aria-label="'+esc(T('More'))+'">+</button></div>'
       + '</div>'
-    ).join('') + short.map(p=>'<p style="color:var(--err);font-size:13px">The minimum order for '+esc(p.title)+' is '+p.min_quantity+'.</p>').join('');
+    ).join('') + short.map(p=>'<p style="color:var(--err);font-size:13px">'+esc(T('The minimum order for {0} is {1}', p.title, p.min_quantity))+'</p>').join('');
     document.getElementById('total').textContent = money(cartTotal());
   }
   updateBadge();
@@ -624,10 +630,10 @@ function renderCart(){
 function addLine(p, options){
   const cart = loadCart(), have = qtyOf(cart, p.id);
   const qty = Math.max(1, p.min_quantity - have);
-  if(have + qty > stockLeft(p)){ toast('Only '+p.stock_qty+' left'); return false; }
+  if(have + qty > stockLeft(p)){ toast(T('Only {0} left', p.stock_qty)); return false; }
   const line = cart.find(l=>l.id===p.id && sameOptions(l.options, options));
   if(line) line.qty += qty; else cart.push({id:p.id, options, qty});
-  saveCart(cart); toast('Added to cart'); return true;
+  saveCart(cart); toast(T('Added to cart')); return true;
 }
 function applyAct(act, d){
   const cart = loadCart(), line = d.line != null ? cart[d.line] : null;
@@ -635,14 +641,14 @@ function applyAct(act, d){
   if(act==='share'){ openShare(productShareUrl(id), p.title, p.title + ' - ' + money(p.price)); return; }
   if(act==='choose'){ openPdp(id); return; }
   if(act==='add'){
-    if((p.options||[]).some(o=>!picked[o.name])){ toast('Choose a '+p.options.find(o=>!picked[o.name]).name); return; }
+    if((p.options||[]).some(o=>!picked[o.name])){ toast(T('Choose {0}', p.options.find(o=>!picked[o.name]).name)); return; }
     addLine(p, (p.options||[]).length ? {...picked} : {});
   } else if(line && act==='inc'){
-    if(qtyOf(cart,id) >= stockLeft(p)){ toast('Only '+p.stock_qty+' left'); return; }
+    if(qtyOf(cart,id) >= stockLeft(p)){ toast(T('Only {0} left', p.stock_qty)); return; }
     line.qty += 1; saveCart(cart);
   } else if(line && act==='dec'){
     const alone = cart.filter(l=>l.id===id).length === 1;
-    if(line.qty <= 1 || (alone && line.qty <= p.min_quantity)){ cart.splice(d.line,1); toast('Removed'); }
+    if(line.qty <= 1 || (alone && line.qty <= p.min_quantity)){ cart.splice(d.line,1); toast(T('Removed')); }
     else line.qty -= 1;
     saveCart(cart);
   }
@@ -689,7 +695,7 @@ document.getElementById('sort')?.addEventListener('change', (e)=>{
 
 // Drawer
 const openCart = ()=>{ renderCart(); document.body.classList.add('open'); };
-const closeAll = ()=>{ document.getElementById('foot').style.display=''; document.body.classList.remove('open'); document.body.classList.remove('checkout'); document.body.classList.remove('pdp-open'); document.getElementById('d-title').textContent='Your cart'; };
+const closeAll = ()=>{ document.getElementById('foot').style.display=''; document.body.classList.remove('open'); document.body.classList.remove('checkout'); document.body.classList.remove('pdp-open'); document.getElementById('d-title').textContent=T('Your cart'); };
 document.getElementById('cart-open').addEventListener('click', openCart);
 document.getElementById('cart-close').addEventListener('click', closeAll);
 document.getElementById('drawer-bg').addEventListener('click', ()=>{ if(!document.body.classList.contains('gate-locked')) closeAll(); });
@@ -702,15 +708,15 @@ function renderPdpCta(id){
   const i = cart.findIndex(l=>l.id===id && sameOptions(l.options, picked));
   if(i >= 0){
     cta.innerHTML = '<div class="qty">'
-      +'<button data-act="dec" data-line="'+i+'" type="button" aria-label="Less">−</button>'
-      +'<span class="n">'+cart[i].qty+' in cart</span>'
-      +'<button data-act="inc" data-line="'+i+'" type="button" aria-label="More">+</button></div>'
-      +'<button class="add" id="pdp-view-cart" type="button">View cart</button>';
+      +'<button data-act="dec" data-line="'+i+'" type="button" aria-label="'+esc(T('Less'))+'">−</button>'
+      +'<span class="n">'+esc(T('{0} in cart', cart[i].qty))+'</span>'
+      +'<button data-act="inc" data-line="'+i+'" type="button" aria-label="'+esc(T('More'))+'">+</button></div>'
+      +'<button class="add" id="pdp-view-cart" type="button">'+esc(T('View cart'))+'</button>';
     document.getElementById('pdp-view-cart').onclick = ()=>{ closeAll(); openCart(); };
   } else {
     const have = qtyOf(cart, id);
     cta.innerHTML = '<button class="add" data-act="add" data-id="'+id+'" '+(out?'disabled':'')+' type="button" style="width:100%">'
-      +(out?'Out of stock':have>=p.min_quantity?'Add to cart':'Add to cart (min '+p.min_quantity+')')+'</button>';
+      +esc(out?T('Out of stock'):have>=p.min_quantity?T('Add to cart'):T('Add to cart (min {0})', p.min_quantity))+'</button>';
   }
 }
 function renderOptions(p){
@@ -729,8 +735,8 @@ async function renderReviews(p){
   try{
     const r = await fetch('/api/storefront/'+HANDLE+'/products/'+p.id+'/reviews'); if(!r.ok) return;
     const list = await r.json(); if(currentPdpId !== p.id) return;
-    box.innerHTML = '<h3 style="margin:24px 0 8px;font-size:16px">Reviews</h3>' + list.map(x=>
-      '<div class="review"><b>'+esc(x.buyer_name)+'</b> <span class="stars" aria-label="'+x.rating+' out of 5">'+'★'.repeat(x.rating)+'☆'.repeat(5-x.rating)+'</span>'+(x.text?'<p>'+esc(x.text)+'</p>':'')+'</div>').join('');
+    box.innerHTML = '<h3 style="margin:24px 0 8px;font-size:16px">'+esc(T('Reviews'))+'</h3>' + list.map(x=>
+      '<div class="review"><b>'+esc(x.buyer_name)+'</b> <span class="stars" aria-label="'+esc(T('Rated {0} out of 5', x.rating))+'">'+'★'.repeat(x.rating)+'☆'.repeat(5-x.rating)+'</span>'+(x.text?'<p>'+esc(x.text)+'</p>':'')+'</div>').join('');
   }catch(e){}
 }
 let currentPdpId = null;
@@ -742,7 +748,7 @@ function openPdp(id){
   document.getElementById('pdp-headtitle').textContent = p.title;
   document.getElementById('pdp-title').textContent = p.title;
   document.getElementById('pdp-price').innerHTML = esc(money(p.price)) + (p.compare_at_price ? ' <s>'+esc(money(p.compare_at_price))+'</s>' : '');
-  document.getElementById('pdp-moq').textContent = 'Minimum order quantity: ' + p.min_quantity + (p.stock_qty > 0 && p.stock_qty <= 10 ? ' · Only '+p.stock_qty+' left' : '');
+  document.getElementById('pdp-moq').textContent = T('Min. order: {0}', p.min_quantity) + (p.stock_qty > 0 && p.stock_qty <= 10 ? ' · '+T('Only {0} left', p.stock_qty) : '');
   // Built as DOM nodes rather than an innerHTML string -- a.value is seller-
   // entered text (e.g. a free-text "color" field) and must never be treated
   // as HTML.
@@ -760,13 +766,13 @@ function openPdp(id){
   document.getElementById('pdp-desc').textContent = p.description || '';
   const st = document.getElementById('pdp-status');
   const k = p.status.split(' ')[0];
-  st.className = 'status s-' + k; st.textContent = p.status;
+  st.className = 'status s-' + k; st.textContent = T(p.status);
   const track = document.getElementById('carousel-track');
   const dots = document.getElementById('carousel-dots');
   const strip = document.getElementById('thumb-strip');
   const imgs = p.image_urls && p.image_urls.length ? p.image_urls : [''];
-  track.innerHTML = imgs.map(u => '<div class="carousel-slide">'+(u?'<img src="'+esc(u)+'" alt="" draggable="false">':'<div style="background:var(--soft);width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--mute)">No image</div>')+'</div>').join('');
-  dots.innerHTML = imgs.map((_,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button" aria-label="Go to image '+(i+1)+'"></button>').join('');
+  track.innerHTML = imgs.map(u => '<div class="carousel-slide">'+(u?'<img src="'+esc(u)+'" alt="" draggable="false">':'<div style="background:var(--soft);width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--mute)">'+esc(T('No image'))+'</div>')+'</div>').join('');
+  dots.innerHTML = imgs.map((_,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button" aria-label="'+(i+1)+'"></button>').join('');
   strip.innerHTML = imgs.length > 1 ? imgs.map((u,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button">'+(u?'<img src="'+esc(u)+'" alt="">':'')+'</button>').join('') : '';
   strip.style.display = imgs.length > 1 ? '' : 'none';
   const prevBtn = document.getElementById('car-prev');
@@ -808,7 +814,7 @@ const orderLines = () => cartItems().map(i=>({product_id:i.id, quantity:i.qty, o
 async function post(path, body){
   const r = await fetch('/api/storefront/'+HANDLE+path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   const data = await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.');
+  if(!r.ok) throw new Error(Tmatch(typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.'));
   return data;
 }
 async function refreshSummary(){
@@ -816,8 +822,8 @@ async function refreshSummary(){
   try{
     const q = await post('/quote', {items:orderLines(), discount_code:code||null}); if(n!==quoteNo) return;
     const row = (label, value, cls) => '<div class="'+(cls||'')+'"><span>'+esc(label)+'</span><span>'+esc(value)+'</span></div>';
-    box.innerHTML = row('Subtotal', money(q.subtotal)) + (q.discount ? row('Discount ('+q.discount_code+')', '−'+money(q.discount)) : '')
-      + (q.delivery_fee ? row('Delivery', money(q.delivery_fee)) : '') + row('Total', money(q.total), 'sum-total');
+    box.innerHTML = row(T('Subtotal'), money(q.subtotal)) + (q.discount ? row(T('Discount ({0})', q.discount_code), '−'+money(q.discount)) : '')
+      + (q.delivery_fee ? row(T('Delivery'), money(q.delivery_fee)) : '') + row(T('Total'), money(q.total), 'sum-total');
   }catch(e){
     if(n!==quoteNo) return;
     if(code){ code=''; toast(e.message); refreshSummary(); return; }
@@ -825,46 +831,46 @@ async function refreshSummary(){
   }
 }
 function openCheckout(via){
-  if(cartItems().length===0){ toast('Cart is empty'); return; }
+  if(cartItems().length===0){ toast(T('Your cart is empty')); return; }
   channel = via; code = ''; if($('b-code')) $('b-code').value = '';
   const buyer = loadBuyer() || {};
   $('b-name').value = buyer.name || ''; $('b-mobile').value = buyer.mobile || ''; $('b-addr').value = buyer.address || '';
   if($('b-state')) $('b-state').value = buyer.state || '';
   $('addr-opt').hidden = via !== 'whatsapp';
-  $('submit-order').textContent = via === 'whatsapp' ? 'Continue in WhatsApp' : 'Submit order';
-  document.body.classList.add('checkout'); $('d-title').textContent = 'Checkout';
+  $('submit-order').textContent = via === 'whatsapp' ? T('Continue in WhatsApp') : T('Submit order');
+  document.body.classList.add('checkout'); $('d-title').textContent = T('Checkout');
   refreshSummary();
 }
 $('checkout-btn').addEventListener('click', ()=>openCheckout('web'));
-$('wa-btn').addEventListener('click', ()=>{ if(!WHATSAPP){ toast('Seller has not set WhatsApp'); return; } openCheckout('whatsapp'); });
+$('wa-btn').addEventListener('click', ()=>{ if(!WHATSAPP){ toast(T('The seller has not set up WhatsApp')); return; } openCheckout('whatsapp'); });
 $('apply-code')?.addEventListener('click', ()=>{ code = $('b-code').value.trim(); refreshSummary(); });
-$('back-cart').addEventListener('click', ()=>{ document.body.classList.remove('checkout'); $('d-title').textContent='Your cart'; });
+$('back-cart').addEventListener('click', ()=>{ document.body.classList.remove('checkout'); $('d-title').textContent=T('Your cart'); });
 
 function orderMessage(o){
   const lines = o.items.map(i=>'• '+i.quantity+' × '+i.title+(optText(i.options)?' ('+optText(i.options)+')':'')+' — '+money(i.price_at_purchase*i.quantity));
-  return ['Hi! I placed order #'+o.order_no+' at '+SHOP_TITLE+':','',...lines,'',
-    ...(o.discount?['Discount: −'+money(o.discount)]:[]), ...(o.delivery_fee?['Delivery: '+money(o.delivery_fee)]:[]),
-    'Total: '+money(o.total),'','Name: '+o.buyer_name, ...(o.buyer_address?['Address: '+o.buyer_address]:[]),
-    ...(o.note?['Note: '+o.note]:[]),'','Order page: '+window.location.origin+o.track_path].join('\n');
+  return [T('Hi! I placed order #{0} at {1}:', o.order_no, SHOP_TITLE),'',...lines,'',
+    ...(o.discount?[T('Discount')+': −'+money(o.discount)]:[]), ...(o.delivery_fee?[T('Delivery')+': '+money(o.delivery_fee)]:[]),
+    T('Total')+': '+money(o.total),'',T('Name')+': '+o.buyer_name, ...(o.buyer_address?[T('Address')+': '+o.buyer_address]:[]),
+    ...(o.note?[T('Note')+': '+o.note]:[]),'',T('Order page')+': '+window.location.origin+o.track_path].join('\n');
 }
 $('submit-order').addEventListener('click', async ()=>{
   const name=$('b-name').value.trim(), mobile=$('b-mobile').value.trim(), address=$('b-addr').value.trim();
   const state = $('b-state') ? $('b-state').value : null;
-  if(!name || !mobile || (!address && channel!=='whatsapp')){ toast('Please fill in your name, mobile and address'); return; }
-  if($('b-state') && !state){ toast('Choose your state'); return; }
-  const btn = $('submit-order'), label = btn.textContent; btn.disabled=true; btn.textContent='Sending…';
+  if(!name || !mobile || (!address && channel!=='whatsapp')){ toast(T('Please fill in your name, mobile and address')); return; }
+  if($('b-state') && !state){ toast(T('Choose your state')); return; }
+  const btn = $('submit-order'), label = btn.textContent; btn.disabled=true; btn.textContent=T('Sending…');
   try{
     const o = await post('/orders', {buyer_name:name, buyer_mobile:mobile, buyer_address:address, buyer_state:state,
       note:$('b-note').value.trim(), discount_code:code||null, channel, items:orderLines()});
     saveBuyer({name, mobile, address, state});
     store(ORDERS_KEY, [{no:o.order_no, path:o.track_path, total:money(o.total), at:o.created_at}, ...load(ORDERS_KEY, [])].slice(0,30));
     saveCart([]); renderAddSlots(); updateBadge(); showMyOrders(); $('b-note').value='';
-    document.body.classList.remove('checkout'); $('d-title').textContent='Thank you'; $('foot').style.display='none';
+    document.body.classList.remove('checkout'); $('d-title').textContent=T('Thank you'); $('foot').style.display='none';
     const wa = 'https://wa.me/'+WHATSAPP.replace(/[^0-9]/g,'')+'?text='+encodeURIComponent(orderMessage(o));
-    $('dbody').innerHTML = '<div class="empty"><div style="font-size:48px">✅</div><b style="color:var(--ink)">Order #'+o.order_no+' placed</b><br>'
-      + (channel==='whatsapp' ? 'Send the WhatsApp message so the seller can reply.' : 'The seller will contact you on '+esc(mobile)+' to confirm.')
-      + (channel==='whatsapp' ? '<a class="btn-link btn-wa" href="'+esc(wa)+'">Open WhatsApp</a>' : '')
-      + '<a class="btn-link btn-prim" href="'+esc(o.track_path)+'">See order status</a></div>';
+    $('dbody').innerHTML = '<div class="empty"><div style="font-size:48px">✅</div><b style="color:var(--ink)">'+esc(T('Order #{0} placed', o.order_no))+'</b><br>'
+      + (channel==='whatsapp' ? esc(T('Send the WhatsApp message so the seller can reply.')) : esc(T('The seller will contact you on {0} to confirm.', mobile)))
+      + (channel==='whatsapp' ? '<a class="btn-link btn-wa" href="'+esc(wa)+'">'+esc(T('Open WhatsApp'))+'</a>' : '')
+      + '<a class="btn-link btn-prim" href="'+esc(o.track_path)+'">'+esc(T('See order status'))+'</a></div>';
     // A new tab here would be blocked as a pop-up, because the order was saved first.
     if(channel==='whatsapp') window.location.href = wa;
   }catch(e){ toast(e.message); refreshSummary(); }
@@ -874,19 +880,19 @@ $('submit-order').addEventListener('click', async ()=>{
 // ----- My orders (kept on this device) -----
 function showMyOrders(){ $('my-orders-btn').hidden = !load(ORDERS_KEY, []).length; }
 $('my-orders-btn').addEventListener('click', ()=>{
-  $('d-title').textContent='My orders'; $('foot').style.display='none';
+  $('d-title').textContent=T('My orders'); $('foot').style.display='none';
   $('dbody').innerHTML = load(ORDERS_KEY, []).filter(o=>/^\/api\/track\/[\w-]+$/.test(o.path)).map(o=>
-    '<a class="my-order" href="'+esc(o.path)+'"><span>Order #'+esc(o.no)+'<br><small style="color:var(--mute);font-weight:400">'+esc(new Date(o.at).toLocaleDateString())+'</small></span><span>'+esc(o.total)+'</span></a>').join('');
+    '<a class="my-order" href="'+esc(o.path)+'"><span>'+esc(T('Order #{0}', o.no))+'<br><small style="color:var(--mute);font-weight:400">'+esc(new Date(o.at).toLocaleDateString())+'</small></span><span>'+esc(o.total)+'</span></a>').join('');
   document.body.classList.add('open');
 });
 showMyOrders();
 
 // ----- PDF -----
 document.getElementById('pdf-btn').addEventListener('click', ()=>{
-  const items = cartItems(); if(!items.length){ toast('Cart is empty'); return; }
+  const items = cartItems(); if(!items.length){ toast(T('Your cart is empty')); return; }
   // The PDF's built-in fonts have no ₹ sign.
   const pdfMoney = n => CURRENCY + ' ' + Number(n).toLocaleString(CURRENCY==='INR'?'en-IN':'en-US', {maximumFractionDigits:2});
-  if(!window.jspdf){ toast('PDF library still loading…'); return; }
+  if(!window.jspdf){ toast(T('Still loading. Try again in a moment.')); return; }
   const { jsPDF } = window.jspdf; const doc = new jsPDF({unit:'pt', format:'a4'});
   const M=40; let y=60;
   doc.setFontSize(20); doc.text(SHOP_TITLE, M, y); y+=24;
@@ -908,7 +914,7 @@ document.getElementById('pdf-btn').addEventListener('click', ()=>{
   y+=10; doc.line(M, y, 555, y); y+=22;
   doc.setFont(undefined,'bold'); doc.setFontSize(13);
   doc.text('Total: '+pdfMoney(cartTotal()), 555, y, {align:'right'});
-  doc.save('quotation-'+HANDLE+'.pdf'); toast('PDF downloaded');
+  doc.save('quotation-'+HANDLE+'.pdf'); toast(T('PDF downloaded'));
 });
 
 // ----- Buyer Gate (Feature 4) -----
@@ -920,7 +926,7 @@ document.getElementById('pdf-btn').addEventListener('click', ()=>{
   const submit = ()=>{
     const name = document.getElementById('g-name').value.trim();
     const mobile = document.getElementById('g-mobile').value.trim();
-    if(GATE.required && (!name || !mobile)){ toast('Please fill both fields'); return; }
+    if(GATE.required && (!name || !mobile)){ toast(T('Please fill both fields')); return; }
     saveBuyer({name, mobile});
     // Best-effort lead capture (don't block on failure)
     fetch('/api/storefront/'+HANDLE+'/visitors', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, mobile})}).catch(()=>{});

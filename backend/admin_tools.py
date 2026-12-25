@@ -42,6 +42,10 @@ async def _seller_names(ids) -> Dict[str, str]:
 
 # ---------- Activity log ----------
 _ACTIONS = [
+    (r"POST /admin/languages", "Added a language"),
+    (r"POST /admin/languages/[^/]+/upload", "Uploaded a translation"),
+    (r"PUT /admin/languages/.+", "Changed a language"),
+    (r"DELETE /admin/languages/.+", "Deleted a language"),
     (r"POST /admin/logins", "Added an admin login"),
     (r"PUT /admin/logins/.+", "Changed an admin login"),
     (r"DELETE /admin/logins/.+", "Removed an admin login"),
@@ -76,7 +80,7 @@ _ACTIONS = [
 _LOGGED_VALUES = {
     "plan", "days", "suspended", "otp_provider", "order_sms_enabled", "text", "priority", "audience_type",
     "audience_plan", "name", "price_inr_year", "price_usd_year", "product_limit", "percent_off", "kind",
-    "app_store_url", "play_store_url", "role",
+    "app_store_url", "play_store_url", "role", "enabled", "language",
 }
 
 
@@ -284,13 +288,14 @@ reports.EXPORTS.update(_ADMIN_EXPORTS)
 
 class AdminExportIn(BaseModel):
     kind: str
+    language: Optional[str] = None  # for "labels": fills in what is translated so far
 
 
 @api.post("/admin/exports")
 async def create_admin_export(body: AdminExportIn, request: Request, s=Depends(require_admin)):
-    if body.kind not in _ADMIN_EXPORTS:
+    if body.kind not in _ADMIN_EXPORTS and body.kind != "labels":
         raise HTTPException(400, "Unknown download")
-    return {"url": reports.export_url(request, {"kind": body.kind})}
+    return {"url": reports.export_url(request, {"kind": body.kind, "language": body.language})}
 
 
 # ---------- Website settings ----------

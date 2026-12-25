@@ -118,6 +118,7 @@ export default function Admin() {
                   <MenuRow testID="admin-notifications-btn" icon="megaphone-outline" title="Notifications" sub="Send a note to all, a plan, or selected sellers" onPress={() => router.push('/admin-notifications')} />
                   <MenuRow testID="admin-plans-btn" icon="layers-outline" title="Plans" sub="Edit pricing, limits, free trial length, or add a new plan" onPress={() => router.push('/admin-plans')} />
                   <MenuRow testID="admin-coupons-btn" icon="pricetag-outline" title="Coupons" sub="Create discount codes for UPI and Stripe payments" onPress={() => router.push('/admin-coupons')} />
+                  <MenuRow testID="admin-languages-btn" icon="language-outline" title="Languages" sub="Add a language, upload its translation, or turn it on" onPress={() => router.push('/admin-languages')} />
                   <MenuRow testID="admin-activity-btn" icon="time-outline" title="Activity log" sub="Every change made in this panel, and by whom" onPress={() => router.push('/admin-activity')} />
                 </>
               )}

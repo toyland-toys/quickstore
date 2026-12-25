@@ -508,7 +508,7 @@ async def track_order(token: str, request: Request):
     }
     to_review = {it["product_id"]: it["title"] for it in order["items"]} if order["status"] == "Delivered" else {}
     return core._render_page("track.html", {
-        "request": request, "order": order, "shop": shop, "handle": user.get("handle"), "token": token,
+        "request": request, **await core.languages.shop_context(request, shop), "order": order, "shop": shop, "handle": user.get("handle"), "token": token,
         "shop_url": core._shop_url(request, user["handle"]) if user.get("handle") else None,
         "history": _times(order), "upi": _upi_payment(order, shop), "options_label": commerce.options_label,
         "to_review": {k: v for k, v in to_review.items() if k not in reviewed}, "reviewed": bool(reviewed),

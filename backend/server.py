@@ -353,7 +353,7 @@ RESERVED_HANDLES = {
     "custom-domain", "groups", "metal-rates", "notifications", "pay-upi", "pin-lock", "plans-billing",
     "product-types", "settings", "storefront-preview", "support", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
-    "admin-activity", "admin-logins", "admin-revenue", "admin-seller-data", "bulk-upload", "discounts", "language",
+    "admin-activity", "admin-languages", "admin-logins", "admin-revenue", "admin-seller-data", "bulk-upload", "discounts", "language",
     "reports", "reviews", "shop-payments",
     # Pages of the public website (frontend/public/*.html).
     "privacy", "terms", "faq", "help",
@@ -405,6 +405,9 @@ class ShopCustomization(BaseModel):
     legal_name: Optional[str] = None
     default_gst_rate: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
     invoice_prefix: Optional[str] = None
+    # The shop pages' language, and which others buyers can switch to
+    language: Optional[str] = Field(None, max_length=12)
+    buyer_languages: Optional[List[str]] = Field(None, max_length=60)
 
 class GroupCreate(BaseModel):
     name: str
@@ -845,6 +848,7 @@ async def cancel_domain_request(request_id: str, user=Depends(current_user)):
 async def update_shop(body: ShopCustomization, user=Depends(current_user)):
     shop = user.get("shop", {})
     update = _clean_shop_update(body.dict(exclude_unset=True))
+    await languages.check_shop_choice(update)
     if user["_member"] and any(update.get(k) != shop.get(k) for k in ("upi_id", "upi_name") if k in update):
         raise HTTPException(403, "Only the account owner can change where payments go.")
     shop.update(update)
@@ -1383,6 +1387,7 @@ async def _shop_context(request: Request, user: Dict[str, Any], shop: Dict[str, 
         p.update(ratings.get(p["id"]) or {"rating": None, "rating_count": 0})
     return {
         "request": request,
+        **await languages.shop_context(request, shop),
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
         "shop": shop,
         "currency": commerce.currency_code(shop.get("currency")),
@@ -2780,6 +2785,7 @@ import reports  # noqa: E402,F401
 import admin_tools  # noqa: E402,F401
 import admin_logins  # noqa: E402,F401
 import site_pages  # noqa: E402,F401
+import languages  # noqa: E402,F401
 
 app.include_router(api)
 
@@ -2910,6 +2916,7 @@ async def on_startup():
     await db.payments.create_index("ref", unique=True)
     await db.admin_activity.create_index([("at", -1)])
     await db.admin_logins.create_index("key", unique=True)
+    await db.languages.create_index("code", unique=True)
     await db.notifications.create_index(
         "system_key", unique=True, partialFilterExpression={"system_key": {"$type": "string"}}
     )
