@@ -195,11 +195,15 @@ EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
 SMS_ALERT_GAP = timedelta(minutes=10)
 
 
-async def send_push(seller_id: str, title: str, text: str) -> None:
+async def send_push(seller_id: str, title: str, text: str, order_id: Optional[str] = None) -> None:
+    """`order_id` is what the app opens when the notification is tapped."""
     tokens = [t["token"] for t in await core.db.push_tokens.find({"seller_id": seller_id}, {"_id": 0}).to_list(50)]
     if not tokens:
         return
-    messages = [{"to": t, "title": title, "body": text, "sound": "default", "channelId": "orders"} for t in tokens]
+    # High priority wakes an Android phone that's asleep.
+    message = {"title": title, "body": text, "sound": "default", "channelId": "orders", "priority": "high",
+               "data": {"order_id": order_id} if order_id else {}}
+    messages = [{"to": t, **message} for t in tokens]
     async with httpx.AsyncClient(timeout=4) as http:
         response = await http.post(EXPO_PUSH_URL, json=messages)
     for token, ticket in zip(tokens, response.json().get("data") or []):
@@ -226,7 +230,7 @@ async def _alert_new_order(user: Dict[str, Any], order: Dict[str, Any]) -> None:
     amount = commerce.money(order["total"], order["currency"])
     text = f"{order['buyer_name'][:60]} ordered {amount}. Open NowSell to accept it."
     results = await asyncio.gather(
-        asyncio.wait_for(send_push(user["id"], f"New order #{order['order_no']}", text), 5),
+        asyncio.wait_for(send_push(user["id"], f"New order #{order['order_no']}", text, order["id"]), 5),
         asyncio.wait_for(_sms_new_order(user, f"New order #{order['order_no']}: {text}"), 5),
         return_exceptions=True,
     )

@@ -257,11 +257,25 @@ gcloud scheduler jobs create http nowsell-daily --location us-central1 \
   --headers X-Task-Secret=<TASK_SECRET>
 ```
 
-**New-order notifications on phones.** These need an EAS project. Run
-`npx eas init` in `frontend/` (it writes `extra.eas.projectId` to `app.json`),
-upload a Firebase service account key for Android with `npx eas credentials`,
-then build the app again. Until then, sellers see new orders inside the app, and
-you can turn on order texts in Admin > Settings if Twilio is set up.
+**New-order notifications on phones.** The app and backend are ready. They need
+accounts only you can create:
+
+1. In `frontend/`, run `npx eas-cli login`, then `npx eas-cli init`. This adds
+   `extra.eas.projectId` to `app.json`.
+2. Android: in the [Firebase console](https://console.firebase.google.com), create
+   a project and add an Android app with the package name `online.nowsell.app`.
+   Download `google-services.json` into `frontend/`, and add
+   `"googleServicesFile": "./google-services.json"` under `android` in `app.json`.
+3. Android: in Firebase, open Project settings > Service accounts and generate a
+   private key. Upload it with `npx eas-cli credentials` (Android > Google Service
+   Account > Push Notifications). Never commit this key.
+4. iPhone: `npx eas-cli credentials` creates the Apple push key. This needs a paid
+   Apple Developer account.
+5. Build and install the app again, sign in, and allow notifications when asked.
+   Expo Go on Android can't receive them. Then place an order in your own shop.
+
+They work in the installed app, not in a web browser. Until this is done, sellers
+see new orders inside the app while it's open.
 
 **Google Search.** Add nowsell.online in Search Console and submit
 `https://nowsell.online/sitemap.xml`.

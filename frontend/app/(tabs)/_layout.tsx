@@ -8,7 +8,7 @@ import { theme } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { Text, useT } from '@/src/i18n';
 import { money, useRole } from '@/src/session';
-import { registerPush } from '@/src/push';
+import { listenForPush, registerPush } from '@/src/push';
 
 const CHECK_EVERY_MS = 30_000;
 
@@ -48,7 +48,11 @@ export default function TabsLayout() {
   const role = useRole();
   const t = useT();
   const { pending, arrived, clear, check } = useNewOrders();
-  useEffect(() => { registerPush(); }, []);
+  // With notifications on, the phone shows its own banner, so ours stays out of the way.
+  const [push, setPush] = useState(false);
+  useEffect(() => { registerPush().then(setPush); }, []);
+  // This screen only exists once the PIN is in, so a tapped notification never skips it.
+  useEffect(() => listenForPush(id => router.push({ pathname: '/order/[id]', params: { id } }), check), [router, check]);
   // height:78/paddingTop:8 unchanged from the original; paddingBottom dropped
   // from 22 to 12 -- confirmed by direct inspection that the label/icon were
   // being clipped by insufficient room inside the fixed-height bar (78 - 8 -
@@ -86,7 +90,7 @@ export default function TabsLayout() {
         <Tabs.Screen name="orders" options={{ title: t('Orders'), tabBarIcon: icon('receipt'), tabBarBadge: pending ? (pending > 99 ? '99+' : pending) : undefined }} />
         <Tabs.Screen name="store" options={{ title: t('Store'), tabBarIcon: icon('storefront'), href: role === 'staff' ? null : undefined }} />
       </Tabs>
-      {arrived ? (
+      {arrived && !push ? (
         <Pressable
           testID="new-order-banner" accessibilityRole="alert" style={[styles.banner, { top: insets.top + 8 }]}
           onPress={() => { clear(); router.push({ pathname: '/order/[id]', params: { id: arrived.id } }); }}

@@ -149,7 +149,8 @@ class TestOrders:
         assert shop.call("POST", "/push-tokens", {"token": "nope"}).status_code == 400
         assert shop.call("POST", "/push-tokens", {"token": "ExponentPushToken[abc-1]"}).status_code == 200
         p = shop.product()
-        shop.order((p, 2))
+        first = shop.order((p, 2))
+        assert sent[0]["data"] == {"order_id": first["id"]} and sent[0]["priority"] == "high"
         assert sent[0]["title"] == "New order #1001" and "₹200" in sent[0]["body"]
         shop.order((p, 2))
         assert len(sent) == 1  # Expo said the device is gone, so it's forgotten
