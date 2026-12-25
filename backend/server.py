@@ -353,7 +353,7 @@ RESERVED_HANDLES = {
     "custom-domain", "groups", "metal-rates", "notifications", "pay-upi", "pin-lock", "plans-billing",
     "product-types", "settings", "storefront-preview", "support", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
-    "admin-activity", "admin-revenue", "admin-seller-data", "bulk-upload", "discounts", "language",
+    "admin-activity", "admin-logins", "admin-revenue", "admin-seller-data", "bulk-upload", "discounts", "language",
     "reports", "reviews", "shop-payments",
     # Pages of the public website (frontend/public/*.html).
     "privacy", "terms", "faq", "help",
@@ -1514,9 +1514,6 @@ async def list_visitors(user=Depends(current_user)):
     return await cur.to_list(limit)
 
 # ---------- Admin ----------
-class AdminLogin(BaseModel):
-    pin: str
-
 async def check_admin_pin(pin: Optional[str]) -> Dict[str, Any]:
     """Verify pin against the stored admin hash, with lockout after repeated
     failures. Shared by /admin/login (pin in the request body, since it's the
@@ -1546,21 +1543,26 @@ async def check_admin_pin(pin: Optional[str]) -> Dict[str, Any]:
         await db.settings.update_one({"id": "global"}, {"$set": {"admin_login_fail_count": 0}})
     return s
 
-async def require_admin(request: Request, x_admin_pin: Optional[str] = Header(None)):
-    """Checks the PIN, then records any change that went through. A rejected
-    action raises at the yield, so it never reaches the log."""
-    s = await check_admin_pin(x_admin_pin)
+async def require_admin(
+    request: Request, x_admin_pin: Optional[str] = Header(None), x_admin_token: Optional[str] = Header(None)
+):
+    """The owner sends the admin PIN; everyone else the token from their own
+    login (admin_logins.py). Checks their role, then records any change that
+    went through. A rejected action raises at the yield, so it never reaches
+    the log."""
+    if x_admin_token:
+        who = await admin_logins.from_token(x_admin_token)
+        s = await get_settings()
+    else:
+        s, who = await check_admin_pin(x_admin_pin), admin_logins.OWNER
+    admin_logins.check_access(who["role"], request.method, request.url.path)
+    s["_admin"] = who
     if request.method == "GET":
         yield s
         return
-    record = await admin_tools.describe_action(request)
+    record = {**await admin_tools.describe_action(request), "by": who["name"]}
     yield s
     await db.admin_activity.insert_one(record)
-
-@api.post("/admin/login")
-async def admin_login(body: AdminLogin):
-    await check_admin_pin(body.pin)
-    return {"ok": True}
 
 @api.get("/admin/settings")
 async def get_admin_settings(s: Dict[str, Any] = Depends(require_admin)):
@@ -2049,7 +2051,7 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
         "subscription.status": {"$in": [entitlement.ACTIVE, entitlement.GRACE_PERIOD]},
         "subscription.period_end": {"$ne": None, "$gte": now.isoformat(), "$lte": expiring_cutoff},
     })
-    return {
+    stats = {
         "total_sellers": total_sellers,
         "sellers_by_plan": plan_counts,
         "new_sellers_last_7_days": await db.users.count_documents({"created_at": {"$gte": week_ago}}),
@@ -2063,6 +2065,10 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
         "pending_domain_requests": await db.domain_requests.count_documents({"status": "pending"}),
         "active_custom_domains": await db.domain_requests.count_documents({"status": "active"}),
     }
+    if s["_admin"]["role"] == "support":
+        for field in ("estimated_mrr_inr", "pending_payment_requests"):
+            del stats[field]
+    return stats
 
 # ---------- Billing (Apple / Google Play subscriptions) ----------
 # Not currently wired into the app -- UPI/Stripe (further down) are the
@@ -2630,7 +2636,7 @@ async def admin_approve_payment_request(request_id: str, s: Dict[str, Any] = Dep
     # Claimed first so two clicks, or an approve racing a reject, can't both win.
     claimed = await db.payment_requests.update_one(
         {"id": request_id, "status": "pending"},
-        {"$set": {"status": "approved", "reviewed_at": now_iso(), "reviewed_by": "admin"}},
+        {"$set": {"status": "approved", "reviewed_at": now_iso(), "reviewed_by": s["_admin"]["name"]}},
     )
     if claimed.matched_count == 0:
         raise HTTPException(400, "This payment request was just reviewed")
@@ -2653,7 +2659,7 @@ async def admin_approve_payment_request(request_id: str, s: Dict[str, Any] = Dep
 async def admin_reject_payment_request(request_id: str, s: Dict[str, Any] = Depends(require_admin)):
     res = await db.payment_requests.update_one(
         {"id": request_id, "status": "pending"},
-        {"$set": {"status": "rejected", "reviewed_at": now_iso(), "reviewed_by": "admin"}},
+        {"$set": {"status": "rejected", "reviewed_at": now_iso(), "reviewed_by": s["_admin"]["name"]}},
     )
     if res.matched_count == 0:
         raise HTTPException(404, "Pending payment request not found")
@@ -2772,6 +2778,7 @@ import orders  # noqa: E402,F401
 import team  # noqa: E402,F401
 import reports  # noqa: E402,F401
 import admin_tools  # noqa: E402,F401
+import admin_logins  # noqa: E402,F401
 import site_pages  # noqa: E402,F401
 
 app.include_router(api)
@@ -2902,6 +2909,7 @@ async def on_startup():
     await db.team_members.create_index("seller_id")
     await db.payments.create_index("ref", unique=True)
     await db.admin_activity.create_index([("at", -1)])
+    await db.admin_logins.create_index("key", unique=True)
     await db.notifications.create_index(
         "system_key", unique=True, partialFilterExpression={"system_key": {"$type": "string"}}
     )

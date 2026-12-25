@@ -7,6 +7,7 @@ import { setSession } from '../session';
 const KEY = 'qs_token';
 const USER_KEY = 'qs_user';
 const ADMIN_PIN_KEY = 'qs_admin_pin';
+const ADMIN_TOKEN_KEY = 'qs_admin_token';
 
 const safeStore = {
   async get(key: string) {
@@ -46,6 +47,19 @@ export async function clearToken() {
   setSession(null);
   await safeStore.del(KEY);
   await safeStore.del(USER_KEY);
+}
+
+/** Someone with their own admin login has a token; the owner has the PIN. */
+export async function setAdminToken(token: string | null) {
+  if (token) await safeStore.set(ADMIN_TOKEN_KEY, token);
+  else await safeStore.del(ADMIN_TOKEN_KEY);
+}
+export const getAdminToken = () => safeStore.get(ADMIN_TOKEN_KEY);
+
+export async function clearAdmin() {
+  adminPinCache = null;
+  await safeStore.del(ADMIN_PIN_KEY);
+  await safeStore.del(ADMIN_TOKEN_KEY);
 }
 
 export async function setAdminPin(p: string) {

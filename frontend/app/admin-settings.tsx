@@ -7,11 +7,12 @@ import { theme } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { setAdminPin } from '@/src/api/client';
-import { adminApi } from '@/src/api/admin';
+import { adminApi, useAdmin } from '@/src/api/admin';
 import { notify } from '@/src/utils/alert';
 
 export default function AdminSettings() {
   const router = useRouter();
+  const owner = useAdmin()?.role === 'owner';
   const [loading, setLoading] = useState(true);
   const [provider, setProvider] = useState<'dev' | 'twilio'>('dev');
   const [twilioConfigured, setTwilioConfigured] = useState(false);
@@ -121,6 +122,7 @@ export default function AdminSettings() {
           <ActivityIndicator color={theme.color.brand} style={{ marginTop: 40 }} />
         ) : (
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+            {owner ? (<>
             <View style={styles.card}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>SMS OTP (Twilio)</Text>
@@ -140,11 +142,12 @@ export default function AdminSettings() {
               <Switch testID="admin-order-sms-toggle" value={orderSms} onValueChange={toggleOrderSms} disabled={!twilioConfigured} />
             </View>
             <View style={{ height: 24 }} />
-            <Text style={styles.heading}>Change admin PIN</Text>
+            <Text style={styles.heading}>Change the owner PIN</Text>
             <FormField testID="admin-new-pin-input" label="New PIN (6-10 digits)" keyboardType="number-pad" secureTextEntry value={newPin} onChangeText={setNewPin} />
-            <PrimaryButton testID="admin-change-pin-btn" title="Update admin PIN" onPress={changeAdminPin} />
+            <PrimaryButton testID="admin-change-pin-btn" title="Update owner PIN" onPress={changeAdminPin} />
 
             <View style={{ height: 24 }} />
+            </>) : null}
             <Text style={styles.heading}>Support contact (shown to sellers)</Text>
             <Text style={styles.cardSub}>
               Sellers see these on their Contact Support screen -- WhatsApp as the primary option (opens with a

@@ -42,6 +42,10 @@ async def _seller_names(ids) -> Dict[str, str]:
 
 # ---------- Activity log ----------
 _ACTIONS = [
+    (r"POST /admin/logins", "Added an admin login"),
+    (r"PUT /admin/logins/.+", "Changed an admin login"),
+    (r"DELETE /admin/logins/.+", "Removed an admin login"),
+    (r"PUT /admin/my-pin", "Changed their own admin PIN"),
     (r"PUT /admin/settings", "Changed admin settings"),
     (r"PUT /admin/payment-settings", "Changed payment settings"),
     (r"PUT /admin/support-settings", "Changed support contact"),
@@ -72,7 +76,7 @@ _ACTIONS = [
 _LOGGED_VALUES = {
     "plan", "days", "suspended", "otp_provider", "order_sms_enabled", "text", "priority", "audience_type",
     "audience_plan", "name", "price_inr_year", "price_usd_year", "product_limit", "percent_off", "kind",
-    "app_store_url", "play_store_url",
+    "app_store_url", "play_store_url", "role",
 }
 
 
@@ -84,6 +88,8 @@ async def describe_action(request: Request) -> Dict[str, Any]:
     params = request.path_params
     target = params.get("key") or params.get("code") or ""
     seller_id = params.get("seller_id")
+    if params.get("login_id"):
+        target = (await core.db.admin_logins.find_one({"id": params["login_id"]}, {"_id": 0, "name": 1}) or {}).get("name", "")
     if params.get("request_id"):
         name = "domain_requests" if "domain" in path else "payment_requests"
         row = await core.db[name].find_one({"id": params["request_id"]}, {"_id": 0}) or {}
@@ -97,7 +103,7 @@ async def describe_action(request: Request) -> Dict[str, Any]:
         body = {}
     details = []
     for field, value in (body if isinstance(body, dict) else {}).items():
-        if value is None or value is False and field.startswith("clear_") or value == [] or field == "confirm_mobile_number":
+        if value is None or value is False and field.startswith("clear_") or value == [] or field in ("confirm_mobile_number", "current_pin"):
             continue
         name = field.replace("_", " ")
         details.append(f"{name}: {str(value)[:120]}" if field in _LOGGED_VALUES else f"{name} changed")
@@ -114,7 +120,7 @@ async def list_activity(q: Optional[str] = None, limit: int = 50, offset: int = 
     query: Dict[str, Any] = {}
     if q and q.strip():
         contains = {"$regex": re.escape(q.strip()), "$options": "i"}
-        query["$or"] = [{"action": contains}, {"target": contains}, {"details": contains}, {"ip": contains}]
+        query["$or"] = [{"action": contains}, {"target": contains}, {"details": contains}, {"ip": contains}, {"by": contains}]
     limit, offset = _paging(limit, offset)
     total = await core.db.admin_activity.count_documents(query)
     items = await core.db.admin_activity.find(query, {"_id": 0}).sort("at", -1).skip(offset).limit(limit).to_list(limit)
@@ -263,8 +269,8 @@ async def _domains_csv(_claims) -> str:
 
 async def _activity_csv(_claims) -> str:
     return commerce.to_csv(
-        ["When (India time)", "Action", "Target", "Details", "IP address", "Device"],
-        [[_ist(a["at"]), a["action"], a["target"], a["details"], a["ip"], a["device"]]
+        ["When (India time)", "Who", "Action", "Target", "Details", "IP address", "Device"],
+        [[_ist(a["at"]), a.get("by"), a["action"], a["target"], a["details"], a["ip"], a["device"]]
          async for a in core.db.admin_activity.find({}, {"_id": 0}).sort("at", -1)],
     )
 

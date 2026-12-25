@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
-import { adminApi } from '@/src/api/admin';
+import { adminApi, useAdmin } from '@/src/api/admin';
 import { ui } from '@/src/components/ui';
 import { download } from '@/src/utils/download';
 import { notify, confirmAction } from '@/src/utils/alert';
@@ -25,6 +25,7 @@ function timeAgo(iso?: string) {
 
 export default function AdminSellers() {
   const router = useRouter();
+  const role = useAdmin()?.role;
   const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string }>();
   const [planKeys, setPlanKeys] = useState<string[]>([]);
   const [sellers, setSellers] = useState<any[]>([]);
@@ -232,7 +233,7 @@ export default function AdminSellers() {
           <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
         </Pressable>
         <Text style={styles.title}>Sellers</Text>
-        <Pressable testID="admin-sellers-download" hitSlop={8} onPress={() => download(() => adminApi('/admin/exports', { method: 'POST', body: { kind: 'sellers' } }))}><Text style={ui.link}>Excel</Text></Pressable>
+        {role === 'support' ? <View style={{ width: 26 }} /> : <Pressable testID="admin-sellers-download" hitSlop={8} onPress={() => download(() => adminApi('/admin/exports', { method: 'POST', body: { kind: 'sellers' } }))}><Text style={ui.link}>Excel</Text></Pressable>}
       </View>
 
       {stats ? (
@@ -349,6 +350,7 @@ export default function AdminSellers() {
                 Current: {detail.subscription.plan_name} ({detail.subscription.active ? 'active' : 'inactive'})
                 {detail.subscription.days_left !== null ? ` · ${detail.subscription.days_left}d left` : ''}
               </Text>
+              {role === 'support' ? null : (<>
               <Text style={styles.helper}>Grant a plan directly -- no Apple/Google purchase needed. Optional custom duration below applies to the next plan tap.</Text>
               <TextInput
                 testID="admin-plan-days-input"
@@ -390,17 +392,23 @@ export default function AdminSellers() {
                 </Pressable>
               </View>
 
+              </>)}
+
               <Text style={styles.heading}>Account</Text>
               <Pressable testID="admin-reset-pin-btn" style={styles.secondaryBtn} onPress={resetPin} disabled={busy}>
                 <Ionicons name="key-outline" size={18} color={theme.color.onSurface} />
                 <Text style={styles.secondaryBtnText}>Reset app PIN</Text>
               </Pressable>
+              {role === 'support' ? null : (<>
               <View style={{ height: 10 }} />
               <Pressable testID="admin-toggle-suspend-btn" style={styles.secondaryBtn} onPress={toggleSuspend} disabled={busy}>
                 <Ionicons name={detail.is_suspended ? 'play-circle-outline' : 'pause-circle-outline'} size={18} color={theme.color.onSurface} />
                 <Text style={styles.secondaryBtnText}>{detail.is_suspended ? 'Reactivate account' : 'Suspend account'}</Text>
               </Pressable>
 
+              </>)}
+
+              {role === 'owner' ? (<>
               <Text style={[styles.heading, { color: theme.color.error }]}>Danger zone</Text>
               <Pressable testID="delete-seller-btn" style={styles.deleteBtn} onPress={deleteSeller} disabled={busy}>
                 {busy ? <ActivityIndicator color="#fff" /> : (
@@ -410,6 +418,7 @@ export default function AdminSellers() {
                   </>
                 )}
               </Pressable>
+              </>) : null}
               <View style={{ height: 20 }} />
             </ScrollView>
           )}

@@ -18,7 +18,7 @@ export default function AdminActivity() {
   return (
     <English>
       <Screen title="Activity log" right={<Pressable testID="admin-activity-download" hitSlop={8} onPress={() => download(() => adminApi('/admin/exports', { method: 'POST', body: { kind: 'activity' } }))}><Text style={ui.link}>Excel</Text></Pressable>}>
-        <View style={{ flexDirection: 'row', paddingHorizontal: 16 }}><SearchBar testID="admin-activity-search" value={q} onChange={setQ} placeholder="Action, seller or IP address" /></View>
+        <View style={{ flexDirection: 'row', paddingHorizontal: 16 }}><SearchBar testID="admin-activity-search" value={q} onChange={setQ} placeholder="Person, action, seller or IP address" /></View>
         <PagedList
           list={list} noun="change" empty={q ? 'Nothing matches.' : 'No changes yet. Changes made in this panel from now on appear here.'}
           renderItem={(a) => (
@@ -26,7 +26,8 @@ export default function AdminActivity() {
               <Text style={ui.cardTitle}>{a.action}</Text>
               {a.target ? <Text style={{ marginTop: 2 }}>{a.target}</Text> : null}
               {a.details ? <Text style={ui.sub}>{a.details}</Text> : null}
-              <Text style={[ui.sub, { marginTop: 8 }]}>{when(a.at)} · {device(a.device)}{a.ip ? ` · ${a.ip}` : ''}</Text>
+              {a.by ? <Text style={{ marginTop: 8, fontWeight: '600' }}>{a.by}</Text> : null}
+              <Text style={[ui.sub, { marginTop: a.by ? 0 : 8 }]}>{when(a.at)} · {device(a.device)}{a.ip ? ` · ${a.ip}` : ''}</Text>
             </View>
           )}
         />

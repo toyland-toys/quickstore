@@ -6,14 +6,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { api, setAdminPin } from '@/src/api/client';
-import { adminApi } from '@/src/api/admin';
+import { adminApi, adminSignIn, adminSignOut, useAdmin } from '@/src/api/admin';
 import { MenuRow } from '@/src/components/ui';
 import { English } from '@/src/i18n';
 
 export default function Admin() {
   const router = useRouter();
-  const [authed, setAuthed] = useState(false);
+  const who = useAdmin();
+  const authed = !!who;
+  const support = who?.role === 'support';
+  const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -31,10 +33,8 @@ export default function Admin() {
     setErr(null);
     try {
       setLoading(true);
-      await api('/admin/login', { method: 'POST', auth: false, body: { pin } });
-      await setAdminPin(pin);
-      setAuthed(true);
-      await loadStats();
+      await adminSignIn(name, pin);
+      setPin('');
     } catch (e: any) {
       setErr(e.message);
     } finally { setLoading(false); }
@@ -46,18 +46,20 @@ export default function Admin() {
         <View style={styles.header}>
           <Pressable testID="admin-back" onPress={() => router.back()}><Ionicons name="chevron-back" size={26} color={theme.color.onSurface} /></Pressable>
           <Text style={styles.title}>Admin</Text>
-          <View style={{ width: 26 }} />
+          {authed ? <Pressable testID="admin-sign-out" hitSlop={8} onPress={() => { setStats(null); adminSignOut(); }}><Text style={{ color: theme.color.brand, fontWeight: '700' }}>Sign out</Text></Pressable> : <View style={{ width: 26 }} />}
         </View>
 
         {!authed ? (
           <View style={{ padding: 20 }}>
-            <Text style={styles.heading}>Enter admin PIN</Text>
-            <Text style={styles.helper}>Default PIN is <Text style={{ fontWeight: '700' }}>0000</Text>. Change it from Settings after first login.</Text>
-            <FormField testID="admin-pin-input" label="Admin PIN" placeholder="0000" keyboardType="number-pad" secureTextEntry value={pin} onChangeText={setPin} error={err || undefined} />
-            <PrimaryButton testID="admin-login-btn" title="Unlock" onPress={login} loading={loading} />
+            <Text style={styles.heading}>Admin sign in</Text>
+            <Text style={styles.helper}>Enter the name and PIN the owner gave you. If you are the owner, leave the name empty.</Text>
+            <FormField testID="admin-name-input" label="Name" placeholder="Leave empty if you are the owner" autoCapitalize="words" autoCorrect={false} value={name} onChangeText={setName} />
+            <FormField testID="admin-pin-input" label="PIN" onSubmitEditing={login} keyboardType="number-pad" secureTextEntry value={pin} onChangeText={setPin} error={err || undefined} />
+            <PrimaryButton testID="admin-login-btn" title="Sign in" onPress={login} loading={loading} />
           </View>
         ) : (
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+            <Text testID="admin-who" style={styles.helper}>Signed in as {who.name}</Text>
             {!stats ? (
               <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 20 }} />
             ) : (
@@ -68,15 +70,17 @@ export default function Admin() {
                   <StatCard label="Products" value={stats.total_products} />
                   <StatCard label="Orders" value={stats.total_orders} />
                   <StatCard label="Suspended" value={stats.suspended_sellers} onPress={() => router.push({ pathname: '/admin-sellers', params: { suspended: '1' } })} />
-                  <StatCard label="Est. MRR" value={`₹${stats.estimated_mrr_inr.toLocaleString('en-IN')}`} />
+                  {support ? null : <StatCard label="Est. MRR" value={`₹${(stats.estimated_mrr_inr || 0).toLocaleString('en-IN')}`} />}
                   <StatCard
                     label="Expiring in 30 days" value={stats.expiring_within_30_days} warn={stats.expiring_within_30_days > 0}
                     onPress={() => router.push({ pathname: '/admin-sellers', params: { expiring_within_days: '30' } })}
                   />
+                  {support ? null : (
                   <StatCard
                     label="Pending payments" value={stats.pending_payment_requests} warn={stats.pending_payment_requests > 0}
                     onPress={() => router.push('/admin-payments')}
                   />
+                  )}
                   <StatCard
                     label="Pending domains" value={stats.pending_domain_requests} warn={stats.pending_domain_requests > 0}
                     onPress={() => router.push('/admin-domains')}
@@ -105,81 +109,26 @@ export default function Admin() {
 
             <Text style={styles.section}>Manage</Text>
             <English>
-              <MenuRow testID="admin-revenue-btn" icon="cash-outline" title="Revenue" sub="Money received, by month and currency" onPress={() => router.push('/admin-revenue')} />
-              <MenuRow testID="admin-activity-btn" icon="time-outline" title="Activity log" sub="Every change made in this panel, and from where" onPress={() => router.push('/admin-activity')} />
+              <MenuRow testID="admin-manage-sellers-btn" icon="people-outline" title={support ? 'Sellers' : 'Manage sellers'} sub={support ? 'Find a seller, see their shop, or reset their PIN' : 'Search sellers, change plans, extend trials or suspend'} onPress={() => router.push('/admin-sellers')} />
+              <MenuRow testID="admin-domains-btn" icon="globe-outline" title="Custom domains" sub="Review Enterprise sellers' domain mapping requests" onPress={() => router.push('/admin-domains')} />
+              {support ? null : (
+                <>
+                  <MenuRow testID="admin-payments-btn" icon="cash-outline" title="Payment requests" sub="Review and approve UPI payments submitted by sellers" onPress={() => router.push('/admin-payments')} />
+                  <MenuRow testID="admin-revenue-btn" icon="bar-chart-outline" title="Revenue" sub="Money received, by month and currency" onPress={() => router.push('/admin-revenue')} />
+                  <MenuRow testID="admin-notifications-btn" icon="megaphone-outline" title="Notifications" sub="Send a note to all, a plan, or selected sellers" onPress={() => router.push('/admin-notifications')} />
+                  <MenuRow testID="admin-plans-btn" icon="layers-outline" title="Plans" sub="Edit pricing, limits, free trial length, or add a new plan" onPress={() => router.push('/admin-plans')} />
+                  <MenuRow testID="admin-coupons-btn" icon="pricetag-outline" title="Coupons" sub="Create discount codes for UPI and Stripe payments" onPress={() => router.push('/admin-coupons')} />
+                  <MenuRow testID="admin-activity-btn" icon="time-outline" title="Activity log" sub="Every change made in this panel, and by whom" onPress={() => router.push('/admin-activity')} />
+                </>
+              )}
+              {who.role === 'owner' ? (
+                <>
+                  <MenuRow testID="admin-logins-btn" icon="key-outline" title="Admin logins" sub="Add people to this panel, choose what they can do, or remove them" onPress={() => router.push('/admin-logins')} />
+                  <MenuRow testID="admin-payment-settings-btn" icon="card-outline" title="Payment settings" sub="Set your UPI ID/QR code and Stripe keys" onPress={() => router.push('/admin-payment-settings')} />
+                </>
+              ) : <MenuRow testID="admin-my-pin-btn" icon="keypad-outline" title="Change my PIN" onPress={() => router.push('/admin-logins')} />}
+              {support ? null : <MenuRow testID="admin-settings-btn" icon="settings-outline" title="Settings" sub={who.role === 'owner' ? 'SMS, your PIN, support contact and app links' : 'Support contact and app links'} onPress={() => router.push('/admin-settings')} />}
             </English>
-            <View style={{ height: 2 }} />
-            <Pressable testID="admin-notifications-btn" onPress={() => router.push('/admin-notifications')} style={styles.card}>
-              <Ionicons name="megaphone-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Notifications</Text>
-                <Text style={styles.cardSub}>Send a note to all, a plan, or selected sellers</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
-            <View style={{ height: 12 }} />
-            <Pressable testID="admin-manage-sellers-btn" onPress={() => router.push('/admin-sellers')} style={styles.card}>
-              <Ionicons name="people-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Manage sellers</Text>
-                <Text style={styles.cardSub}>Search sellers, change plans, extend trials, suspend, or delete</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
-            <View style={{ height: 12 }} />
-            <Pressable testID="admin-plans-btn" onPress={() => router.push('/admin-plans')} style={styles.card}>
-              <Ionicons name="layers-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Plans</Text>
-                <Text style={styles.cardSub}>Edit pricing, limits, free trial length, or add a new plan</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
-            <View style={{ height: 12 }} />
-            <Pressable testID="admin-coupons-btn" onPress={() => router.push('/admin-coupons')} style={styles.card}>
-              <Ionicons name="pricetag-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Coupons</Text>
-                <Text style={styles.cardSub}>Create discount codes for UPI and Stripe payments</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
-            <View style={{ height: 12 }} />
-            <Pressable testID="admin-domains-btn" onPress={() => router.push('/admin-domains')} style={styles.card}>
-              <Ionicons name="globe-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Custom domains</Text>
-                <Text style={styles.cardSub}>Review Enterprise sellers&apos; domain mapping requests</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
-            <View style={{ height: 12 }} />
-            <Pressable testID="admin-payment-settings-btn" onPress={() => router.push('/admin-payment-settings')} style={styles.card}>
-              <Ionicons name="card-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Payment settings</Text>
-                <Text style={styles.cardSub}>Set your UPI ID/QR code and Stripe keys</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
-            <View style={{ height: 12 }} />
-            <Pressable testID="admin-payments-btn" onPress={() => router.push('/admin-payments')} style={styles.card}>
-              <Ionicons name="cash-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Payment requests</Text>
-                <Text style={styles.cardSub}>Review and approve UPI payments submitted by sellers</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
-            <View style={{ height: 12 }} />
-            <Pressable testID="admin-settings-btn" onPress={() => router.push('/admin-settings')} style={styles.card}>
-              <Ionicons name="settings-outline" size={22} color={theme.color.brand} />
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.cardTitle}>Settings</Text>
-                <Text style={styles.cardSub}>SMS OTP provider and the admin PIN</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-            </Pressable>
           </ScrollView>
         )}
       </KeyboardAvoidingView>
@@ -211,9 +160,6 @@ const styles = StyleSheet.create({
   statCard: { width: '47%', backgroundColor: theme.color.surfaceSecondary, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: theme.color.border },
   statLabel: { color: theme.color.onSurfaceMuted, fontSize: 12 },
   statValue: { fontSize: 22, fontWeight: '700', marginTop: 4 },
-  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: theme.color.border },
-  cardTitle: { fontSize: 15, fontWeight: '700' },
-  cardSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
   planListCard: { backgroundColor: theme.color.surfaceSecondary, borderRadius: 16, borderWidth: 1, borderColor: theme.color.border, paddingHorizontal: 16 },
   planRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10 },
   planRowDivider: { borderBottomWidth: 1, borderBottomColor: theme.color.border },

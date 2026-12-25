@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
-import { adminApi } from '@/src/api/admin';
+import { adminApi, useAdmin } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { SearchBar, ui } from '@/src/components/ui';
@@ -45,6 +45,7 @@ function mappingSteps(domain: string): string[] {
  * it doesn't perform the mapping itself. */
 export default function AdminDomains() {
   const router = useRouter();
+  const role = useAdmin()?.role;
   const [filter, setFilter] = useState<StatusFilter>('pending');
   const [q, setQ] = useState('');
   const newest = useRef(0);
@@ -149,7 +150,7 @@ export default function AdminDomains() {
           <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
         </Pressable>
         <Text style={styles.title}>Custom Domains</Text>
-        <Pressable testID="admin-domains-download" hitSlop={8} onPress={() => download(() => adminApi('/admin/exports', { method: 'POST', body: { kind: 'domains' } }))}><Text style={ui.link}>Excel</Text></Pressable>
+        {role === 'support' ? <View style={{ width: 26 }} /> : <Pressable testID="admin-domains-download" hitSlop={8} onPress={() => download(() => adminApi('/admin/exports', { method: 'POST', body: { kind: 'domains' } }))}><Text style={ui.link}>Excel</Text></Pressable>}
       </View>
 
       <View style={{ flexDirection: 'row', paddingHorizontal: 16, marginBottom: 12 }}>
