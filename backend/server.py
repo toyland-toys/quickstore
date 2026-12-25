@@ -2854,6 +2854,11 @@ def _mount_frontend() -> None:
                     return response
                 raise StarletteHTTPException(status_code=404)
 
+            # The website's own pages: /privacy is privacy.html, as in nginx.conf.
+            page = dist / f"{normalised}.html"
+            if re.fullmatch(r"[a-z]+", normalised) and page.is_file():
+                return FileResponse(page)
+
             # Everything else is treated as a client-side route.
             # index.html must not be cached, or a redeploy would be invisible to
             # browsers still holding the old one.

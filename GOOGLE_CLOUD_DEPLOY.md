@@ -124,7 +124,7 @@ gcloud run deploy quickstore-backend \
   --region us-central1 \
   --allow-unauthenticated \
   --port 8000 \
-  --set-env-vars APP_ENV=production,DB_NAME=quicksell,STORAGE_BACKEND=s3,S3_BUCKET=YOUR_BUCKET_NAME,S3_ENDPOINT_URL=https://storage.googleapis.com,S3_REGION=auto,CORS_ORIGINS=*
+  --set-env-vars APP_ENV=production,DB_NAME=quicksell,STORAGE_BACKEND=s3,S3_BUCKET=YOUR_BUCKET_NAME,S3_ENDPOINT_URL=https://storage.googleapis.com,S3_REGION=auto,CORS_ORIGINS=*,PUBLIC_SITE_URL=https://nowsell.online
 ```
 
 Then set the secrets separately (so they don't end up in shell history or
@@ -234,3 +234,34 @@ gcloud run services update quickstore-frontend \
   the API publicly.
 - Consider Cloud Run min-instances=1 on the backend if cold starts (scale
   from zero) are noticeable for your traffic pattern.
+
+## Settings for links, reminders and phone alerts
+
+**Links.** Set `PUBLIC_SITE_URL` on the backend to the address people use for the
+website. Order links, invoices, downloads, link previews and the sitemap use it.
+Without it, links made in the seller app show the backend's `run.app` address.
+
+```
+gcloud run services update quickstore-backend --region us-central1 \
+  --update-env-vars PUBLIC_SITE_URL=https://nowsell.online
+```
+
+**Plan expiry reminders.** Sellers see a reminder when they open the app without
+any setup. To also send it as a phone notification, set `TASK_SECRET` on the
+backend to a long random string and call the task once a day:
+
+```
+gcloud scheduler jobs create http nowsell-daily --location us-central1 \
+  --schedule "30 4 * * *" --http-method POST \
+  --uri https://<quickstore-backend-url>/api/tasks/daily \
+  --headers X-Task-Secret=<TASK_SECRET>
+```
+
+**New-order notifications on phones.** These need an EAS project. Run
+`npx eas init` in `frontend/` (it writes `extra.eas.projectId` to `app.json`),
+upload a Firebase service account key for Android with `npx eas credentials`,
+then build the app again. Until then, sellers see new orders inside the app, and
+you can turn on order texts in Admin > Settings if Twilio is set up.
+
+**Google Search.** Add nowsell.online in Search Console and submit
+`https://nowsell.online/sitemap.xml`.

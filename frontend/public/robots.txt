@@ -1,0 +1,7 @@
+User-agent: *
+Disallow: /admin
+Disallow: /onboarding/
+Disallow: /api/track/
+Disallow: /api/export/
+
+Sitemap: https://nowsell.online/sitemap.xml

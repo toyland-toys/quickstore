@@ -9,7 +9,12 @@
 <meta property="og:site_name" content="NowSell">
 <meta property="og:title" content="Open your shop online today">
 <meta property="og:description" content="Add products from your phone, share one link and take orders on WhatsApp.">
-<meta property="og:url" content="https://www.nowsell.online/">
+<meta property="og:url" content="https://nowsell.online/">
+<meta property="og:image" content="https://nowsell.online/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nowsell.online/">
 <link rel="icon" href="/favicon.ico">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -76,7 +81,7 @@ input[type=range]{width:100%;height:44px;accent-color:#211a17;cursor:pointer}
 .end{background:#ffd159;color:#211a17;position:relative;overflow:hidden;padding-bottom:0}
 .end .in{display:grid;grid-template-columns:1.1fr 1fr;gap:30px;align-items:end}.end .copy{padding-bottom:clamp(44px,6vw,92px)}.end p{font-size:19px;margin:16px 0 26px;max-width:28em}.stores{display:flex;flex-wrap:wrap;gap:12px}
 .end svg{display:block;width:100%}
-footer{font-size:15px;color:var(--soft)}footer .in{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center}footer .logo{color:var(--ink)}footer a{padding:10px 0}
+footer{font-size:15px;color:var(--soft)}footer .in{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center}footer .logo{color:var(--ink)}footer a{padding:10px 0}[hidden]{display:none!important}
 @media(max-width:1040px){.f1{left:2%;width:220px}.f2{right:2%;width:220px}}
 @media(max-width:860px){.float{display:none}nav{display:none}.w7,.w5{grid-column:span 12}.tile{min-height:0;border-radius:32px}.steps{grid-template-columns:1fr}.end .in{grid-template-columns:1fr}.end .copy{padding-bottom:0}.end svg{max-width:420px;margin:auto}}
 @media(max-width:520px){.box{height:62px;padding-left:18px;font-size:16px}.box .btn{padding:0 17px;min-height:46px}.stage{height:500px;margin-inline:-6px}.cats button{padding:0 15px}.phone{width:276px;margin-left:-138px}}
@@ -87,8 +92,8 @@ footer{font-size:15px;color:var(--soft)}footer .in{display:flex;flex-wrap:wrap;g
 
 <header><div class="in">
 <a class="logo" href="#top"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M4 13h26v13a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#cf3f29"/><path d="M6 2h22l4 9a5 5 0 0 1-10 1 5 5 0 0 1-10 0 5 5 0 0 1-10-1z" fill="#ffb92e"/><path d="M12 27v-8l10 8v-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>NowSell</a>
-<nav aria-label="Main"><a href="#how">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="/onboarding/phone">Log in</a></nav>
-<a class="btn" href="#download">Get the app</a></div></header>
+<nav aria-label="Main"><a href="#how">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="/help">Help</a><a href="/onboarding/phone">Log in</a></nav>
+<a class="btn" href="#download">Get started</a></div></header>
 
 <main id="top">
 <section class="band hero"><div class="in">
@@ -126,10 +131,11 @@ footer{font-size:15px;color:var(--soft)}footer .in{display:flex;flex-wrap:wrap;g
 <h2 id="planhead">Free for 10 days, then from ₹299 a month</h2><p class="sub">Paid plans are billed once a year.</p>
 <div class="plans" id="plans"></div></div></section>
 
-<section class="band end" id="download"><div class="in"><div class="copy"><h2>Your first product can be live in minutes</h2><p>Get NowSell on your phone and share your shop link today.</p><div class="stores"><a class="btn dark" href="#download">App Store</a><a class="btn dark" href="#download">Google Play</a></div></div>
+<section class="band end" id="download"><div class="in"><div class="copy"><h2>Your first product can be live in minutes</h2><p>Set it up on your phone and share your shop link today.</p><div class="stores"><a class="btn dark" data-site="app_store" hidden></a><a class="btn dark" data-site="play_store" hidden></a><a class="btn dark" href="/onboarding/phone">Use NowSell in your browser</a></div><p data-without="app_store play_store" style="font-size:16px;margin:16px 0 0">Apps for iPhone and Android are coming soon.</p></div>
 <svg viewBox="0 0 520 330" role="img" aria-label="A small shop with a striped awning and a phone for a door"><ellipse cx="260" cy="330" rx="260" ry="34" fill="#eeb32c"/><path d="M70 120h380v210H70z" fill="#fff3e4"/><path d="M370 120h80v210h-80z" fill="#f3dcc4"/><path d="M96 172h124v104H96z" fill="#8fc3f5"/><path d="M96 276l70-104h34l-70 104z" fill="#c5e2fb"/><path d="M88 276h140v14H88z" fill="#211a17"/><circle cx="124" cy="260" r="16" fill="#cf3f29"/><path d="M152 240h28v36h-28z" fill="#ffb92e"/><path d="M190 276l12-34 12 34z" fill="#5fa84d"/><rect x="258" y="158" width="100" height="190" rx="20" fill="#211a17"/><rect x="266" y="168" width="84" height="180" rx="13" fill="#fff"/><rect x="274" y="180" width="32" height="32" rx="8" fill="#ffc7b8"/><rect x="311" y="180" width="32" height="32" rx="8" fill="#bcdcfa"/><rect x="274" y="222" width="32" height="32" rx="8" fill="#c8ebba"/><rect x="311" y="222" width="32" height="32" rx="8" fill="#ffd159"/><rect x="274" y="266" width="69" height="20" rx="10" fill="#cf3f29"/><path d="M84 36h352l44 88H40z" fill="#cf3f29"/><path d="M142 36h59l-14 88h-74zM260 36h59l14 88h-73zM378 36h58l44 88h-74z" fill="#fff"/><g fill="#cf3f29"><path d="M40 124h73a36 30 0 0 1-73 0zM187 124h73a36 30 0 0 1-73 0zM333 124h73a36 30 0 0 1-73 0z"/></g><g fill="#fff"><path d="M113 124h74a37 30 0 0 1-74 0zM260 124h73a36 30 0 0 1-73 0zM406 124h74a37 30 0 0 1-74 0z"/></g></svg></div></section>
 </main>
-<footer class="band" style="padding-block:26px"><div class="in"><a class="logo" href="#top" style="font-size:19px">NowSell</a><a href="#how">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><span>© 2026 NowSell</span><span>Shops, products and orders shown are examples.</span></div></footer>
+<footer class="band" style="padding-block:26px"><div class="in"><a class="logo" href="#top" style="font-size:19px">NowSell</a><a href="#pricing">Pricing</a><a href="/help">Help</a><a href="/faq">FAQ</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a data-site="email" hidden></a><a data-site="whatsapp" hidden></a><span>© 2026 NowSell</span><span>Shops, products and orders shown are examples.</span></div></footer>
+<script src="/site.js" defer></script>
 
 <script>{
 const $=i=>document.getElementById(i),inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
@@ -169,10 +175,10 @@ $('form').onsubmit=async e=>{
  const s=slug(),say=m=>{$('msg').textContent=m};
  if(!/^[a-z0-9][a-z0-9_-]{2,29}$/.test(s))return say('Use at least 3 letters or numbers, starting with a letter or number.');
  say('Checking…');
- let m=`nowsell.online/${s} is how your link would look. Get the app to claim it.`;
+ let m=`nowsell.online/${s} is how your link would look. Start your free trial to claim it.`;
  try{
   const r=await fetch('/api/handles/check?handle='+encodeURIComponent(s));
-  if(r.ok)m=(await r.json()).available?`nowsell.online/${s} is available. Get the app to claim it.`:`nowsell.online/${s} is already taken. Try another name.`;
+  if(r.ok)m=(await r.json()).available?`nowsell.online/${s} is available. Start your free trial to claim it.`:`nowsell.online/${s} is already taken. Try another name.`;
  }catch{}
  if(slug()===s)say(m);
 };
