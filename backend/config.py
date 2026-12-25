@@ -209,6 +209,16 @@ ADMIN_LOGIN_LOCKOUT_SECONDS = _int("ADMIN_LOGIN_LOCKOUT_SECONDS", 15 * 60)
 # served from the same origin (see SERVE_FRONTEND below).
 BACKEND_PUBLIC_URL = _str("BACKEND_PUBLIC_URL").rstrip("/")
 
+# The website visitors use, e.g. https://nowsell.online. Goes into share links,
+# the sitemap and search results. Leave it empty to use the address the visitor
+# came in on.
+PUBLIC_SITE_URL = _str("PUBLIC_SITE_URL").rstrip("/")
+
+# Lets a scheduler (Cloud Scheduler, cron) call POST /api/tasks/daily, which
+# sends plan expiry reminders. Send it in the X-Task-Secret header. While this
+# is empty the endpoint is off, and reminders appear when a seller opens the app.
+TASK_SECRET = _str("TASK_SECRET")
+
 # Comma-separated list of allowed CORS origins, e.g.
 #   CORS_ORIGINS=https://shop.example.com,https://admin.example.com
 # Defaults to "*" which is fine when the API is public and token-authenticated,

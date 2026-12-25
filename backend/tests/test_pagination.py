@@ -4,11 +4,17 @@ growing queues (payment requests, domain requests, notifications). Same
 in-process TestClient + mongomock-motor approach as the other test files
 here.
 """
+import itertools
+
 import pytest
 from fastapi.testclient import TestClient
 from mongomock_motor import AsyncMongoMockClient
 
 import server
+
+
+# One buyer can only place a few orders in ten minutes, so each gets their own number.
+_mobiles = itertools.count(9000000000)
 
 
 @pytest.fixture
@@ -100,7 +106,7 @@ class TestOrdersPagination:
     def _seed_order(self, client, headers, handle, title, price, buyer="Buyer"):
         p = client.post("/api/products", json={"title": title, "price": price}, headers=headers).json()
         r = client.post(f"/api/storefront/{handle}/orders", json={
-            "buyer_name": buyer, "buyer_mobile": "+910000000000", "buyer_address": "Addr",
+            "buyer_name": buyer, "buyer_mobile": f"+91{next(_mobiles)}", "buyer_address": "Addr",
             "items": [{"product_id": p["id"], "quantity": 1}],
         })
         assert r.status_code == 200, r.text

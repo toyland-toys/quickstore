@@ -43,6 +43,9 @@ httpx>=0.27.0           # calls the Google Play Developer API
 # here so one image supports it without a rebuild. UPI needs no SDK.
 stripe>=9.0.0,<18
 
+# --- QR codes on the buyer's payment page ---
+segno==1.6.1
+
 # Removed as unused after auditing every import in the codebase: pandas, numpy,
 # jq, typer, python-jose, passlib, requests-oauthlib, email-validator, tzdata,
 # python-multipart. Together they were most of the image size, and `jq` in

@@ -28,6 +28,7 @@ import apple_iap
 import google_play
 import payments
 import plan_store
+import commerce
 
 ROOT_DIR = config.ROOT_DIR
 
@@ -46,6 +47,7 @@ db = client[DB_NAME]
 app = FastAPI(title="QuickSell Seller API")
 api = APIRouter(prefix="/api")
 templates = Jinja2Templates(directory=str(ROOT_DIR / "templates"))
+templates.env.filters["money"] = commerce.money
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("quicksell")
@@ -138,9 +140,21 @@ def sign_product(p: Dict[str, Any], metal_rates: Optional[Dict[str, Any]] = None
         p["attribute_display"] = product_types.display_attributes(
             p.get("product_type") or "default", p.get("attributes")
         )
+        p.setdefault("stock_qty", None)
+        p.setdefault("options", [])
+        compare_at = p.get("compare_at_price")
+        p["compare_at_price"] = compare_at if compare_at and compare_at > p.get("price", 0) else None
     return p
 
 def sign_order(o: Dict[str, Any]) -> Dict[str, Any]:
+    if isinstance(o, dict):
+        # Orders placed before these fields existed.
+        o.setdefault("order_no", None)
+        o.setdefault("track_token", None)
+        o.setdefault("channel", "web")
+        o.setdefault("payment_status", "unpaid")
+        o.setdefault("subtotal", o.get("total"))
+        o.setdefault("status_history", [])
     if isinstance(o, dict) and isinstance(o.get("items"), list):
         for it in o["items"]:
             if isinstance(it, dict) and it.get("image_url"):
@@ -174,6 +188,24 @@ def _clean_shop_update(update: Dict[str, Any]) -> Dict[str, Any]:
             raise HTTPException(400, "That image link isn't valid. Upload the image again.")
     if update.get("bg_color") and not _HEX_COLOR_RE.match(update["bg_color"]):
         raise HTTPException(400, "Brand color must be a hex color such as #C25B4E")
+    if update.get("currency"):
+        code = update["currency"].strip().upper()
+        if not re.fullmatch(r"[A-Z]{3}", code):
+            raise HTTPException(400, "Currency must be a three-letter code such as INR or USD")
+        update["currency"] = code
+    if update.get("upi_id"):
+        update["upi_id"] = update["upi_id"].strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,63}", update["upi_id"]):
+            raise HTTPException(400, "Enter a valid UPI ID, such as yourshop@okhdfcbank")
+    if update.get("gstin"):
+        update["gstin"] = update["gstin"].strip().upper()
+        if not commerce.valid_gstin(update["gstin"]):
+            raise HTTPException(400, "That GSTIN isn't valid. It has 15 characters, such as 23ABCDE1234F1Z5")
+    if update.get("invoice_prefix"):
+        update["invoice_prefix"] = update["invoice_prefix"].strip().upper()
+        # GST allows 16 characters for the whole number, and the year and count need 11.
+        if not re.fullmatch(r"[A-Z0-9]{1,5}", update["invoice_prefix"]):
+            raise HTTPException(400, "Invoice prefix can be up to 5 letters or digits")
     return update
 
 def now_iso() -> str:
@@ -194,11 +226,11 @@ def verify_pin_hash(pin: str, hashed: str) -> bool:
 def generate_otp_code() -> str:
     return f"{secrets.randbelow(10 ** 6):06d}"
 
-def send_otp_sms(mobile: str, code: str) -> None:
-    """Send an OTP over SMS via Twilio. Synchronous (the Twilio SDK has no async
-    API) -- callers in an async route must run this via asyncio.to_thread, the
-    same reason get_storage().open() is, so one slow send can't stall every
-    other request this single-worker process is handling concurrently."""
+def send_sms(mobile: str, text: str) -> None:
+    """Send an SMS via Twilio. Synchronous (the Twilio SDK has no async API) --
+    callers in an async route must run this via asyncio.to_thread, the same
+    reason get_storage().open() is, so one slow send can't stall every other
+    request this single-worker process is handling concurrently."""
     from twilio.rest import Client
     from twilio.base.exceptions import TwilioRestException
 
@@ -209,11 +241,7 @@ def send_otp_sms(mobile: str, code: str) -> None:
         client = Client(config.TWILIO_API_KEY, config.TWILIO_API_SECRET, config.TWILIO_ACCOUNT_SID)
     else:
         client = Client(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN)
-    minutes = max(1, config.OTP_TTL_SECONDS // 60)
-    kwargs: Dict[str, Any] = {
-        "to": mobile,
-        "body": f"Your QuickSell verification code is {code}. It expires in {minutes} minute(s).",
-    }
+    kwargs: Dict[str, Any] = {"to": mobile, "body": text}
     if config.TWILIO_MESSAGING_SERVICE_SID:
         kwargs["messaging_service_sid"] = config.TWILIO_MESSAGING_SERVICE_SID
     else:
@@ -224,17 +252,42 @@ def send_otp_sms(mobile: str, code: str) -> None:
         logger.exception(f"twilio send failed for {mobile}")
         raise HTTPException(502, "Could not send the SMS. Please try again shortly.") from exc
 
-def make_token(user_id: str) -> str:
+def send_otp_sms(mobile: str, code: str) -> None:
+    minutes = max(1, config.OTP_TTL_SECONDS // 60)
+    send_sms(mobile, f"Your NowSell verification code is {code}. It expires in {minutes} minute(s).")
+
+def make_token(user: Dict[str, Any], member_id: Optional[str] = None) -> str:
+    """`sv` ties the token to the account's session version, so bumping that
+    signs every device out. `mid` marks a team member's token."""
     payload = {
-        "sub": user_id,
+        "sub": user["id"],
+        "sv": user.get("session_version") or 0,
         "exp": datetime.now(timezone.utc) + timedelta(days=JWT_EXP_DAYS),
         "iat": datetime.now(timezone.utc),
     }
+    if member_id:
+        payload["mid"] = member_id
     return pyjwt.encode(payload, JWT_SECRET, algorithm="HS256")
 
 bearer = HTTPBearer(auto_error=False)
 
-async def current_user(cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> Dict[str, Any]:
+# What a team member may do. Money and account ownership stay with the owner;
+# staff get only what's needed to handle orders and keep stock right.
+_OWNER_ONLY = re.compile(r"^(?:\* /(?:team|billing|domain-requests)(?:/.*)?|DELETE /me)$")
+_STAFF_ALLOWED = re.compile(
+    r"^(?:GET /(?:me|support|groups|products|products/[^/]+|orders|orders/summary|orders/[^/]+|notifications)"
+    r"|POST /(?:auth/set-pin|auth/verify-pin|push-tokens|push-tokens/remove|notifications/.+)"
+    r"|PUT /(?:orders/[^/]+/(?:status|payment)|products/[^/]+/stock))$"
+)
+
+def _check_member_access(role: str, method: str, path: str) -> None:
+    path = path.removeprefix("/api")
+    if _OWNER_ONLY.match(f"{method} {path}") or _OWNER_ONLY.match(f"* {path}"):
+        raise HTTPException(403, "Only the account owner can do this.")
+    if role != "manager" and not _STAFF_ALLOWED.match(f"{method} {path}"):
+        raise HTTPException(403, "Your access covers orders and stock only. Ask the account owner to do this.")
+
+async def current_user(request: Request, cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> Dict[str, Any]:
     if not cred:
         raise HTTPException(401, "Missing token")
     try:
@@ -245,8 +298,21 @@ async def current_user(cred: Optional[HTTPAuthorizationCredentials] = Depends(be
     user = await db.users.find_one({"id": user_id}, {"_id": 0})
     if not user:
         raise HTTPException(401, "User not found")
+    if payload.get("sv", 0) != (user.get("session_version") or 0):
+        raise HTTPException(401, "You have been signed out. Sign in again.")
     if user.get("is_suspended"):
         raise HTTPException(403, "This account has been suspended. Contact support.")
+    member_id = payload.get("mid")
+    user["_member"] = None
+    if member_id:
+        member = await db.team_members.find_one({"id": member_id, "seller_id": user_id, "removed_at": None}, {"_id": 0})
+        if not member:
+            raise HTTPException(401, "Your access to this account was removed.")
+        _check_member_access(member["role"], request.method, request.url.path)
+        user["_member"] = member
+        today = now_iso()[:10]
+        if (member.get("last_seen_at") or "")[:10] != today:
+            await db.team_members.update_one({"id": member_id}, {"$set": {"last_seen_at": now_iso()}})
     if "subscription" not in user:
         # One-time migration for accounts created before subscriptions existed.
         # Grandfathered in on the free tier with no expiry -- not a fresh trial,
@@ -287,6 +353,12 @@ RESERVED_HANDLES = {
     "custom-domain", "groups", "metal-rates", "notifications", "pay-upi", "pin-lock", "plans-billing",
     "product-types", "settings", "storefront-preview", "support", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
+    "admin-activity", "admin-revenue", "admin-seller-data", "bulk-upload", "discounts", "language",
+    "reports", "reviews", "shop-payments",
+    # Pages of the public website (frontend/public/*.html).
+    "privacy", "terms", "faq", "help",
+    # Never served as a shop, to avoid confusion with the site itself.
+    "api", "assets", "about", "contact", "login", "nowsell", "pricing", "www",
 }
 
 class ShopCustomization(BaseModel):
@@ -322,12 +394,27 @@ class ShopCustomization(BaseModel):
     twitter_url: Optional[str] = None
     # Inventory
     hide_out_of_stock: Optional[bool] = None
+    # Delivery charge added at checkout, and the order value above which it's waived
+    delivery_fee: Optional[float] = Field(None, ge=0, le=1e7, allow_inf_nan=False)
+    free_delivery_above: Optional[float] = Field(None, ge=0, le=1e9, allow_inf_nan=False)
+    # Where buyers pay this seller directly (owner only, see update_shop)
+    upi_id: Optional[str] = None
+    upi_name: Optional[str] = None
+    # Invoices
+    gstin: Optional[str] = None
+    legal_name: Optional[str] = None
+    default_gst_rate: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
+    invoice_prefix: Optional[str] = None
 
 class GroupCreate(BaseModel):
     name: str
 
 class GroupUpdate(BaseModel):
     name: str
+
+class ProductOption(BaseModel):
+    name: str
+    values: List[str]
 
 class ProductIn(BaseModel):
     title: str
@@ -353,19 +440,28 @@ class ProductIn(BaseModel):
     # -- see product_types.py for what's valid per category. Anything not
     # recognised for this product's category is silently dropped on save.
     attributes: Dict[str, Any] = {}
+    # None means stock isn't counted. Counted for the product as a whole, not
+    # per size or colour.
+    stock_qty: Optional[int] = Field(None, ge=0, le=100_000_000)
+    options: List[ProductOption] = []  # what the buyer picks from: size, colour, ...
+    compare_at_price: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    gst_rate: Optional[float] = Field(None, ge=0, le=100, allow_inf_nan=False)
+    hsn_code: Optional[str] = Field(None, max_length=12)
 
 class OrderItemIn(BaseModel):
     product_id: str
     quantity: int
+    options: Dict[str, str] = {}
 
 class OrderCreate(BaseModel):
     buyer_name: str
     buyer_mobile: str
-    buyer_address: str
+    buyer_address: str = ""
+    buyer_state: Optional[str] = None  # GST state code, decides CGST+SGST or IGST
+    note: str = ""
+    discount_code: Optional[str] = None
+    channel: str = "web"  # "whatsapp" when the buyer finishes the order in WhatsApp
     items: List[OrderItemIn]
-
-class OrderStatus(BaseModel):
-    status: str  # Pending, Accepted, Shipped, Cancelled
 
 class PresignReq(BaseModel):
     filename: str
@@ -373,6 +469,7 @@ class PresignReq(BaseModel):
 
 class AdminSettingsUpdate(BaseModel):
     otp_provider: Optional[str] = None  # 'dev' or 'twilio'
+    order_sms_enabled: Optional[bool] = None  # text sellers about new orders
     admin_pin: Optional[str] = None
 
 # ---------- Settings (admin) ----------
@@ -514,7 +611,7 @@ async def verify_otp(body: OtpVerify):
         is_new = True
         user.pop("_id", None)
 
-    token = make_token(user["id"])
+    token = make_token(user)
     return {
         "token": token,
         "is_new": is_new,
@@ -532,14 +629,19 @@ async def verify_otp(body: OtpVerify):
 async def set_pin(body: PinSet, user=Depends(current_user)):
     if not re.match(r"^\d{4}$", body.pin):
         raise HTTPException(400, "PIN must be 4 digits")
-    await db.users.update_one({"id": user["id"]}, {"$set": {"pin_hash": hash_pin(body.pin)}})
+    # A team member's PIN is their own: it never touches the owner's.
+    if user["_member"]:
+        await db.team_members.update_one({"id": user["_member"]["id"]}, {"$set": {"pin_hash": hash_pin(body.pin)}})
+    else:
+        await db.users.update_one({"id": user["id"]}, {"$set": {"pin_hash": hash_pin(body.pin)}})
     return {"ok": True}
 
 @api.post("/auth/verify-pin")
 async def verify_pin(body: PinVerify, user=Depends(current_user)):
-    if not user.get("pin_hash"):
+    pin_hash = (user["_member"] or user).get("pin_hash")
+    if not pin_hash:
         raise HTTPException(400, "PIN not set")
-    if not verify_pin_hash(body.pin, user["pin_hash"]):
+    if not verify_pin_hash(body.pin, pin_hash):
         raise HTTPException(401, "Wrong PIN")
     return {"ok": True}
 
@@ -574,7 +676,9 @@ async def me(user=Depends(current_user)):
         "id": user["id"],
         "mobile_number": user["mobile_number"],
         "handle": user.get("handle"),
-        "has_pin": bool(user.get("pin_hash")),
+        "has_pin": bool((user["_member"] or user).get("pin_hash")),
+        "role": user["_member"]["role"] if user["_member"] else "owner",
+        "member_name": user["_member"]["name"] if user["_member"] else None,
         "shop": sign_shop(user.get("shop", {})),
         "subscription": await _status_for(user),
         "metal_rates": user.get("metal_rates") or {"gold_per_gram": 0, "silver_per_gram": 0},
@@ -616,6 +720,7 @@ def _notification_audience_query(user: Dict[str, Any]) -> Dict[str, Any]:
 
 @api.get("/notifications")
 async def list_my_notifications(user=Depends(current_user)):
+    await admin_tools.sync_expiry_reminder(user)
     notifications = await db.notifications.find(
         _notification_audience_query(user), {"_id": 0}
     ).sort("created_at", -1).to_list(200)
@@ -631,7 +736,8 @@ async def list_my_notifications(user=Depends(current_user)):
         n["dismissed"] = bool(r and r.get("dismissed_at"))
         if not n["read"]:
             unread_count += 1
-        del n["audience_type"], n["audience_plan"], n["audience_seller_ids"], n["active"]
+        for field in ("audience_type", "audience_plan", "audience_seller_ids", "active", "system_key", "period_end"):
+            n.pop(field, None)
     return {"unread_count": unread_count, "notifications": notifications}
 
 @api.post("/notifications/mark-all-read")
@@ -739,6 +845,8 @@ async def cancel_domain_request(request_id: str, user=Depends(current_user)):
 async def update_shop(body: ShopCustomization, user=Depends(current_user)):
     shop = user.get("shop", {})
     update = _clean_shop_update(body.dict(exclude_unset=True))
+    if user["_member"] and any(update.get(k) != shop.get(k) for k in ("upi_id", "upi_name") if k in update):
+        raise HTTPException(403, "Only the account owner can change where payments go.")
     shop.update(update)
     await db.users.update_one({"id": user["id"]}, {"$set": {"shop": shop}})
     return {"ok": True, "shop": sign_shop(dict(shop))}
@@ -794,53 +902,6 @@ async def delete_my_account(body: SelfDeleteConfirm, user=Depends(current_user))
         raise HTTPException(400, "confirm_mobile_number does not match your account's number")
     await _delete_seller_account(user)
     return {"ok": True}
-
-# ---------- Team account access ----------
-# Lets a seller hand full access to their own account to a teammate, by
-# sharing a link (email/WhatsApp) that logs the recipient straight in --
-# same account, same permissions as the owner. No separate role/permission
-# system exists anywhere else in this app, so this intentionally isn't one
-# either: the link IS the access, for a short window, nothing more granular.
-TEAM_INVITE_TTL_SECONDS = 300
-
-@api.post("/team/invite")
-async def create_team_invite(user=Depends(current_user)):
-    token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(seconds=TEAM_INVITE_TTL_SECONDS)
-    await db.team_invites.insert_one({
-        "token": token,
-        "seller_id": user["id"],
-        "expires_at": expires_at.isoformat(),
-        "used": False,
-        "created_at": now_iso(),
-    })
-    return {"token": token, "expires_in_seconds": TEAM_INVITE_TTL_SECONDS, "expires_at": expires_at.isoformat()}
-
-class TeamRedeem(BaseModel):
-    token: str
-
-@api.post("/team/redeem")
-async def redeem_team_invite(body: TeamRedeem):
-    invite = await db.team_invites.find_one({"token": body.token}, {"_id": 0})
-    if not invite:
-        raise HTTPException(404, "This link is invalid.")
-    if invite["used"]:
-        raise HTTPException(400, "This link has already been used.")
-    if datetime.now(timezone.utc) > datetime.fromisoformat(invite["expires_at"]):
-        raise HTTPException(400, "This link has expired.")
-    user = await db.users.find_one({"id": invite["seller_id"]}, {"_id": 0})
-    if not user:
-        raise HTTPException(404, "This account no longer exists.")
-    await db.team_invites.update_one({"token": body.token}, {"$set": {"used": True}})
-    return {
-        "token": make_token(user["id"]),
-        "user": {
-            "id": user["id"],
-            "mobile_number": user["mobile_number"],
-            "handle": user.get("handle"),
-            "shop": sign_shop(user.get("shop", {})),
-        },
-    }
 
 # ---------- Groups ----------
 @api.get("/groups")
@@ -904,19 +965,19 @@ async def list_products(
     offset = max(0, offset)
     return {"total": total, "items": signed[offset:offset + limit]}
 
-def _prepare_product_doc(body: ProductIn, user: Dict[str, Any], *, existing_type: Optional[str] = None) -> Dict[str, Any]:
+def _prepare_product_doc(body: ProductIn, user: Dict[str, Any], *, existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Shared by create/update: validates the product's category against
     what this seller actually has enabled (Settings -> Product Types), and
     drops any attribute key that isn't a recognised field for that
     category -- never trust client-submitted attribute keys.
 
-    existing_type, when updating a product that already has this exact
+    existing, when updating a product that already has this exact
     category, skips the enabled-types check -- otherwise a seller with
     products from before this feature existed (or before they'd gotten
     around to re-enabling a category in Settings) would be locked out of
     editing their own already-existing products."""
     available = product_types.available_types_for(user.get("enabled_product_types"))
-    if body.product_type not in available and body.product_type != existing_type:
+    if body.product_type not in available and body.product_type != (existing or {}).get("product_type"):
         raise HTTPException(
             400,
             f"Product type {body.product_type!r} isn't enabled on this account. "
@@ -925,7 +986,32 @@ def _prepare_product_doc(body: ProductIn, user: Dict[str, Any], *, existing_type
     doc = body.dict()
     doc["image_urls"] = normalize_image_urls(doc.get("image_urls") or [])
     doc["attributes"] = product_types.filter_attributes(body.product_type, doc.get("attributes"))
+    try:
+        doc["options"] = commerce.clean_options(doc["options"])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if existing is None:
+        if doc["stock_qty"] == 0:
+            doc["status"] = OUT_OF_STOCK
+        return doc
+    # The app leaves out what it didn't change, so an edit saved while an order
+    # is being accepted doesn't put the old stock count back.
+    for field in ("stock_qty", "options", "compare_at_price", "gst_rate", "hsn_code"):
+        if field not in body.model_fields_set:
+            doc.pop(field)
+    if "stock_qty" in doc:
+        doc["status"] = _status_for_stock(doc["stock_qty"], existing.get("stock_qty"), doc["status"])
     return doc
+
+OUT_OF_STOCK = "Out of stock"
+PRODUCT_STATUSES = ("Available", "Limited stock", "Will be available shortly", OUT_OF_STOCK)
+
+def _status_for_stock(stock: Optional[int], previous: Optional[int], status: str) -> str:
+    if stock == 0:
+        return OUT_OF_STOCK
+    if stock and previous == 0 and status == OUT_OF_STOCK:
+        return "Available"
+    return status
 
 @api.post("/products")
 async def create_product(body: ProductIn, user=Depends(current_user)):
@@ -961,16 +1047,38 @@ async def get_product(pid: str, user=Depends(current_user)):
 
 @api.put("/products/{pid}")
 async def update_product(pid: str, body: ProductIn, user=Depends(current_user)):
-    existing = await db.products.find_one({"id": pid, "seller_id": user["id"]}, {"_id": 0, "product_type": 1})
+    existing = await db.products.find_one({"id": pid, "seller_id": user["id"]}, {"_id": 0, "product_type": 1, "stock_qty": 1})
     if not existing:
         raise HTTPException(404, "Not found")
-    update = _prepare_product_doc(body, user, existing_type=existing.get("product_type"))
+    update = _prepare_product_doc(body, user, existing=existing)
     update["updated_at"] = now_iso()
     res = await db.products.update_one({"id": pid, "seller_id": user["id"]}, {"$set": update})
     if res.matched_count == 0:
         raise HTTPException(404, "Not found")
     p = await db.products.find_one({"id": pid}, {"_id": 0})
     return sign_product(p, user.get("metal_rates"))
+
+class StockUpdate(BaseModel):
+    stock_qty: Optional[int] = Field(None, ge=0, le=100_000_000)
+    status: Optional[str] = None
+
+@api.put("/products/{pid}/stock")
+async def update_stock(pid: str, body: StockUpdate, user=Depends(current_user)):
+    """Stock and availability only, so staff can keep these right without
+    being able to change prices."""
+    p = await db.products.find_one({"id": pid, "seller_id": user["id"]}, {"_id": 0})
+    if not p:
+        raise HTTPException(404, "Not found")
+    if body.status is not None and body.status not in PRODUCT_STATUSES:
+        raise HTTPException(400, "Invalid status")
+    status = body.status or p.get("status") or "Available"
+    update: Dict[str, Any] = {"updated_at": now_iso()}
+    if "stock_qty" in body.model_fields_set:
+        update["stock_qty"] = body.stock_qty
+        status = _status_for_stock(body.stock_qty, p.get("stock_qty"), status)
+    update["status"] = status
+    await db.products.update_one({"id": pid, "seller_id": user["id"]}, {"$set": update})
+    return sign_product({**p, **update}, user.get("metal_rates"))
 
 @api.delete("/products/{pid}")
 async def delete_product(pid: str, user=Depends(current_user)):
@@ -1129,49 +1237,6 @@ async def images_proxy(key: str):
         storage_mod.iter_stream(raw_body), media_type=media_type, headers=cache_headers
     )
 
-# ---------- Orders ----------
-@api.get("/orders")
-async def list_orders(
-    user=Depends(current_user), status: Optional[str] = None, min_total: Optional[float] = None,
-    max_total: Optional[float] = None, date_from: Optional[str] = None, date_to: Optional[str] = None,
-    limit: int = 50, offset: int = 0,
-):
-    """Paginated + filterable (status, order total range, created-at date
-    range) for the Orders screen. date_from/date_to are plain "YYYY-MM-DD"
-    strings; date_to is treated as inclusive of that whole day."""
-    q: Dict[str, Any] = {"seller_id": user["id"]}
-    if status:
-        q["status"] = status
-    if min_total is not None or max_total is not None:
-        total_filter: Dict[str, Any] = {}
-        if min_total is not None:
-            total_filter["$gte"] = min_total
-        if max_total is not None:
-            total_filter["$lte"] = max_total
-        q["total"] = total_filter
-    if date_from or date_to:
-        created_filter: Dict[str, Any] = {}
-        if date_from:
-            created_filter["$gte"] = date_from
-        if date_to:
-            created_filter["$lte"] = date_to + "T23:59:59.999999"
-        q["created_at"] = created_filter
-    limit = max(1, min(limit, 200))
-    offset = max(0, offset)
-    total = await db.orders.count_documents(q)
-    cur = db.orders.find(q, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit)
-    items = await cur.to_list(limit)
-    return {"total": total, "items": [sign_order(o) for o in items]}
-
-@api.put("/orders/{oid}/status")
-async def update_order_status(oid: str, body: OrderStatus, user=Depends(current_user)):
-    if body.status not in ("Pending", "Accepted", "Shipped", "Cancelled"):
-        raise HTTPException(400, "Invalid status")
-    res = await db.orders.update_one({"id": oid, "seller_id": user["id"]}, {"$set": {"status": body.status, "updated_at": now_iso()}})
-    if res.matched_count == 0:
-        raise HTTPException(404, "Not found")
-    return {"ok": True}
-
 # ---------- Public storefront (buyer) ----------
 def _storefront_open(user: Dict[str, Any]) -> bool:
     """A storefront is reachable only while its seller is both entitled
@@ -1208,19 +1273,35 @@ def _extract_product_id(slug_and_id: str) -> Optional[str]:
     candidate = slug_and_id[-36:]
     return candidate if _UUID_RE.match(candidate) else None
 
+_HOST_RE = re.compile(r"^[a-z0-9.-]+(?::\d{1,5})?$", re.IGNORECASE)
+
+def _site_host(request: Request) -> Optional[str]:
+    """The website's own address, e.g. https://nowsell.online. The proxy in
+    front of this API (frontend/nginx.conf) sends the backend's hostname as
+    Host, so it passes the one the visitor typed separately."""
+    if config.PUBLIC_SITE_URL:
+        return config.PUBLIC_SITE_URL
+    host = request.headers.get("x-site-host") or ""
+    if not _HOST_RE.match(host):
+        return None
+    proto = "http" if request.headers.get("x-site-proto") == "http" else "https"
+    return f"{proto}://{host}"
+
+def _public_base(request: Request) -> str:
+    return _site_host(request) or str(request.base_url).rstrip("/")
+
 def _absolute_url(request: Request, url: Optional[str]) -> Optional[str]:
-    """og:image (and friends) must be a fully-qualified URL per the Open Graph
-    spec -- a root-relative path like /api/images?key=... is invalid there,
-    and WhatsApp/Facebook silently drop the image (and the whole rich
-    preview) rather than erroring, which just looks like "it shares as a
-    bare link". build_public_url() emits a relative path whenever
-    BACKEND_PUBLIC_URL isn't set, so this patches it back to absolute using
-    this request's own origin."""
+    """Link previews need a full address: WhatsApp and Facebook silently drop
+    an image given as a path such as /api/images?key=..."""
     if not url:
         return None
     if url.startswith("http://") or url.startswith("https://"):
         return url
-    return str(request.base_url).rstrip("/") + url
+    return _public_base(request) + url
+
+def _shop_url(request: Request, handle: str) -> str:
+    site = _site_host(request)
+    return f"{site}/{handle}" if site else f"{_public_base(request)}/api/shop/{handle}"
 
 def _product_json_ld(product: Dict[str, Any], shop: Dict[str, Any], url: str, image_url: Optional[str]) -> Dict[str, Any]:
     """schema.org Product structured data -- this is what search engines
@@ -1235,7 +1316,7 @@ def _product_json_ld(product: Dict[str, Any], shop: Dict[str, Any], url: str, im
         "offers": {
             "@type": "Offer",
             "url": url,
-            "priceCurrency": shop.get("currency") or "INR",
+            "priceCurrency": commerce.currency_code(shop.get("currency")),
             "price": f"{product['price']:.2f}",
             "availability": (
                 "https://schema.org/InStock" if product.get("status") == "Available"
@@ -1245,7 +1326,17 @@ def _product_json_ld(product: Dict[str, Any], shop: Dict[str, Any], url: str, im
     }
     if image_url:
         data["image"] = [image_url]
+    if product.get("rating_count"):
+        data["aggregateRating"] = {
+            "@type": "AggregateRating", "ratingValue": product["rating"], "reviewCount": product["rating_count"],
+        }
     return data
+
+# Above the largest plan's product limit.
+MAX_SHOP_PRODUCTS = 5000
+
+def _public_shop(shop: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in shop.items() if k not in ("upi_id", "upi_name", "invoice_prefix")}
 
 async def _load_storefront(handle: str):
     """Shared by the normal storefront page and the per-product share page
@@ -1257,23 +1348,49 @@ async def _load_storefront(handle: str):
     if not _storefront_open(user):
         return user, None, None
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
-    products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(MAX_SHOP_PRODUCTS)
     shop = sign_shop(dict(user.get("shop", {})))
     if shop.get("hide_out_of_stock"):
         products = [p for p in products if p.get("status") != "Out of stock"]
     products = [sign_product(p, user.get("metal_rates")) for p in products]
     return user, shop, (groups, products)
 
-def _render_storefront(context: Dict[str, Any]):
+def _render_page(template: str, context: Dict[str, Any], status_code: int = 200):
     """Only scripts carrying this response's nonce may run, so markup that slips
     past escaping still can't execute."""
     nonce = secrets.token_urlsafe(16)
-    response = templates.TemplateResponse("storefront.html", {**context, "csp_nonce": nonce})
+    response = templates.TemplateResponse(template, {**context, "csp_nonce": nonce}, status_code=status_code)
     response.headers["Content-Security-Policy"] = (
         f"script-src 'nonce-{nonce}'; object-src 'none'; base-uri 'none'"
     )
     response.headers["X-Content-Type-Options"] = "nosniff"
     return response
+
+_BOT_RE = re.compile(r"bot|crawl|spider|preview|facebookexternalhit|whatsapp|curl|python|monitor", re.IGNORECASE)
+
+async def _count_view(request: Request, seller_id: str) -> None:
+    if _BOT_RE.search(request.headers.get("user-agent") or "bot"):
+        return
+    await db.shop_views.update_one(
+        {"seller_id": seller_id, "day": now_iso()[:10]}, {"$inc": {"count": 1}}, upsert=True
+    )
+
+async def _shop_context(request: Request, user: Dict[str, Any], shop: Dict[str, Any], rest) -> Dict[str, Any]:
+    groups, products = rest
+    await _count_view(request, user["id"])
+    ratings = await orders.product_ratings(user["id"])
+    for p in products:
+        p.update(ratings.get(p["id"]) or {"rating": None, "rating_count": 0})
+    return {
+        "request": request,
+        "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
+        "shop": shop,
+        "currency": commerce.currency_code(shop.get("currency")),
+        "groups": groups,
+        "products": products,
+        "states": commerce.GST_STATES if shop.get("gstin") else {},
+        "has_discounts": bool(await db.discounts.find_one({"seller_id": user["id"], "active": True}, {"_id": 0, "id": 1})),
+    }
 
 @api.get("/shop/{handle}", response_class=HTMLResponse)
 async def shop_html(handle: str, request: Request):
@@ -1286,14 +1403,9 @@ async def shop_html(handle: str, request: Request):
             "<p>Its seller needs to renew their plan before it can reopen.</p>",
             status_code=503,
         )
-    groups, products = rest
-    return _render_storefront({
-        "request": request,
-        "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
-        "shop": shop,
-        "groups": groups,
-        "products": products,
-        "canonical_url": str(request.url),
+    return _render_page("storefront.html", {
+        **await _shop_context(request, user, shop, rest),
+        "canonical_url": _shop_url(request, user["handle"]),
         "shared_product": None,
         "og_image": _absolute_url(request, shop.get("banner_url") or shop.get("logo_url")),
         "product_json_ld": None,
@@ -1329,15 +1441,11 @@ async def shop_product_share(handle: str, slug_and_id: str, request: Request):
     # Always the canonical slugged form in og:url/JSON-LD, even if this
     # request came in on the old bare-UUID form -- one canonical URL per
     # product for SEO, regardless of which variant a crawler was handed.
-    canonical_url = str(request.base_url).rstrip("/") + "/api" + product_share_path(handle, shared_product)
+    canonical_url = _public_base(request) + "/api" + product_share_path(handle, shared_product)
     og_image = _absolute_url(request, (shared_product.get("image_urls") or [None])[0]) \
         or _absolute_url(request, shop.get("banner_url") or shop.get("logo_url"))
-    return _render_storefront({
-        "request": request,
-        "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
-        "shop": shop,
-        "groups": groups,
-        "products": products,
+    return _render_page("storefront.html", {
+        **await _shop_context(request, user, shop, rest),
         "canonical_url": canonical_url,
         "shared_product": shared_product,
         "og_image": og_image,
@@ -1352,7 +1460,7 @@ async def storefront(handle: str):
     if not _storefront_open(user):
         raise HTTPException(503, "This store is temporarily unavailable")
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
-    products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    products = await db.products.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(MAX_SHOP_PRODUCTS)
     shop = sign_shop(user.get("shop", {}))
     if shop.get("hide_out_of_stock"):
         products = [p for p in products if p.get("status") != "Out of stock"]
@@ -1360,75 +1468,12 @@ async def storefront(handle: str):
         "seller": {
             "id": user["id"],
             "handle": user["handle"],
-            "shop": shop,
+            "shop": _public_shop(shop),
             "mobile_number": user["mobile_number"],
         },
         "groups": groups,
         "products": [sign_product(p, user.get("metal_rates")) for p in products],
     }
-
-MAX_ORDER_QUANTITY = 100_000
-
-@api.post("/storefront/{handle}/orders")
-async def create_buyer_order(handle: str, body: OrderCreate):
-    user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0})
-    if not user:
-        raise HTTPException(404, "Store not found")
-    if not _storefront_open(user):
-        raise HTTPException(503, "This store is temporarily unavailable")
-    buyer_name, buyer_mobile, buyer_address = (
-        body.buyer_name.strip(), body.buyer_mobile.strip(), body.buyer_address.strip()
-    )
-    if not buyer_name or not buyer_address:
-        raise HTTPException(400, "Please enter your name and delivery address")
-    if len(buyer_name) > 120 or len(buyer_address) > 1000:
-        raise HTTPException(400, "Your name or address is too long")
-    if not re.match(r"^\+?\d{7,15}$", re.sub(r"[\s().-]", "", buyer_mobile)):
-        raise HTTPException(400, "Please enter a valid mobile number")
-    quantities: Dict[str, int] = {}
-    for it in body.items:
-        if it.quantity < 1:
-            raise HTTPException(400, "Quantity must be at least 1")
-        quantities[it.product_id] = quantities.get(it.product_id, 0) + it.quantity
-    if not quantities:
-        raise HTTPException(400, "Your cart is empty")
-    items_out = []
-    total = 0.0
-    for product_id, quantity in quantities.items():
-        p = await db.products.find_one({"id": product_id, "seller_id": user["id"]}, {"_id": 0})
-        if not p:
-            raise HTTPException(400, "An item in your cart is no longer sold. Refresh the page and try again.")
-        if p.get("status") == "Out of stock":
-            raise HTTPException(400, f"{p['title']} is out of stock")
-        minimum = max(1, p.get("min_quantity") or 1)
-        if quantity < minimum:
-            raise HTTPException(400, f"The minimum order for {p['title']} is {minimum}")
-        if quantity > MAX_ORDER_QUANTITY:
-            raise HTTPException(400, f"Contact the seller to order more than {MAX_ORDER_QUANTITY} of {p['title']}")
-        p = sign_product(p, user.get("metal_rates"))
-        items_out.append({
-            "product_id": p["id"],
-            "title": p["title"],
-            "quantity": quantity,
-            "price_at_purchase": p["price"],
-            "image_url": (p.get("image_urls") or [None])[0],
-        })
-        total += p["price"] * quantity
-    order = {
-        "id": gen_id(),
-        "seller_id": user["id"],
-        "buyer_name": buyer_name,
-        "buyer_mobile": buyer_mobile,
-        "buyer_address": buyer_address,
-        "items": items_out,
-        "total": total,
-        "status": "Pending",
-        "created_at": now_iso(),
-        "updated_at": now_iso(),
-    }
-    await db.orders.insert_one(order.copy())
-    order.pop("_id", None)
-    return order
 
 class VisitorIn(BaseModel):
     name: Optional[str] = ""
@@ -1501,8 +1546,16 @@ async def check_admin_pin(pin: Optional[str]) -> Dict[str, Any]:
         await db.settings.update_one({"id": "global"}, {"$set": {"admin_login_fail_count": 0}})
     return s
 
-async def require_admin(x_admin_pin: Optional[str] = Header(None)) -> Dict[str, Any]:
-    return await check_admin_pin(x_admin_pin)
+async def require_admin(request: Request, x_admin_pin: Optional[str] = Header(None)):
+    """Checks the PIN, then records any change that went through. A rejected
+    action raises at the yield, so it never reaches the log."""
+    s = await check_admin_pin(x_admin_pin)
+    if request.method == "GET":
+        yield s
+        return
+    record = await admin_tools.describe_action(request)
+    yield s
+    await db.admin_activity.insert_one(record)
 
 @api.post("/admin/login")
 async def admin_login(body: AdminLogin):
@@ -1514,6 +1567,7 @@ async def get_admin_settings(s: Dict[str, Any] = Depends(require_admin)):
     return {
         "otp_provider": s["otp_provider"],
         "admin_pin_set": True,
+        "order_sms_enabled": bool(s.get("order_sms_enabled")),
         "twilio_configured": config.TWILIO_CONFIGURED,
     }
 
@@ -1534,10 +1588,14 @@ async def update_admin_settings(body: AdminSettingsUpdate, s: Dict[str, Any] = D
         if not re.match(r"^\d{6,10}$", body.admin_pin):
             raise HTTPException(400, "Admin PIN must be 6-10 digits")
         update["admin_pin_hash"] = hash_pin(body.admin_pin)
+    if body.order_sms_enabled is not None:
+        if body.order_sms_enabled and not config.TWILIO_CONFIGURED:
+            raise HTTPException(400, "Set up Twilio on the server before turning on order texts.")
+        update["order_sms_enabled"] = body.order_sms_enabled
     if update:
         await db.settings.update_one({"id": "global"}, {"$set": update})
     s = await get_settings()
-    return {"otp_provider": s["otp_provider"]}
+    return {"otp_provider": s["otp_provider"], "order_sms_enabled": bool(s.get("order_sms_enabled"))}
 
 class AdminPaymentSettingsUpdate(BaseModel):
     upi_vpa: Optional[str] = None
@@ -1623,9 +1681,12 @@ async def admin_update_support_settings(body: AdminSupportSettingsUpdate, s: Dic
 
 @api.get("/admin/domain-requests")
 async def admin_list_domain_requests(
-    status: Optional[str] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)
+    status: Optional[str] = None, q: Optional[str] = None, limit: int = 50, offset: int = 0,
+    s: Dict[str, Any] = Depends(require_admin),
 ):
     query: Dict[str, Any] = {"status": status} if status else {}
+    if q and q.strip():
+        query["$or"] = await admin_tools.seller_or(q, "domain", "note", "admin_notes")
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
     total = await db.domain_requests.count_documents(query)
@@ -1733,11 +1794,17 @@ async def admin_send_notification(body: AdminNotificationIn, s: Dict[str, Any] =
     return doc
 
 @api.get("/admin/notifications")
-async def admin_list_notifications(limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)):
+async def admin_list_notifications(
+    q: Optional[str] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)
+):
+    # Automatic expiry reminders are left out: they'd bury what the team wrote.
+    query: Dict[str, Any] = {"system_key": {"$exists": False}}
+    if q and q.strip():
+        query["text"] = {"$regex": re.escape(q.strip()), "$options": "i"}
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
-    total = await db.notifications.count_documents({})
-    notifications = await db.notifications.find({}, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit).to_list(limit)
+    total = await db.notifications.count_documents(query)
+    notifications = await db.notifications.find(query, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit).to_list(limit)
     for n in notifications:
         n["read_count"] = await db.notification_reads.count_documents({"notification_id": n["id"], "read_at": {"$ne": None}})
     return {"total": total, "items": notifications}
@@ -1796,6 +1863,9 @@ async def _delete_seller_account(user: Dict[str, Any]) -> None:
     await db.groups.delete_many({"seller_id": seller_id})
     await db.orders.delete_many({"seller_id": seller_id})
     await db.visitors.delete_many({"seller_id": seller_id})
+    for name in ("team_members", "team_invites", "discounts", "reviews", "push_tokens", "shop_views",
+                 "counters", "notification_reads"):
+        await db[name].delete_many({"seller_id": seller_id})
     await db.otp_codes.delete_one({"mobile_number": user["mobile_number"]})
     await db.users.delete_one({"id": seller_id})
 
@@ -2525,9 +2595,12 @@ async def my_upi_payment_requests(user=Depends(current_user)):
 
 @api.get("/admin/payment-requests")
 async def admin_list_payment_requests(
-    status: Optional[str] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin)
+    status: Optional[str] = None, q: Optional[str] = None, limit: int = 50, offset: int = 0,
+    s: Dict[str, Any] = Depends(require_admin),
 ):
     query: Dict[str, Any] = {"status": status} if status else {}
+    if q and q.strip():
+        query["$or"] = await admin_tools.seller_or(q, "utr_ref", "coupon_code", "plan")
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
     total = await db.payment_requests.count_documents(query)
@@ -2570,8 +2643,10 @@ async def admin_approve_payment_request(request_id: str, s: Dict[str, Any] = Dep
             {"id": request_id}, {"$set": {"status": "pending", "reviewed_at": None, "reviewed_by": None}}
         )
         raise
-    if granted and req.get("coupon_code"):
-        await _redeem_coupon(req["coupon_code"])
+    if granted:
+        await admin_tools.record_upi_payment({**req, "reviewed_at": now_iso()})
+        if req.get("coupon_code"):
+            await _redeem_coupon(req["coupon_code"])
     return {"ok": True}
 
 @api.post("/admin/payment-requests/{request_id}/reject")
@@ -2662,8 +2737,13 @@ async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Hea
                     raise
                 logger.error(f"stripe session {session['id']} paid for a seller that no longer exists: {seller_id}")
                 return {"ok": True}
-            if granted and metadata.get("coupon_code"):
-                await _redeem_coupon(metadata["coupon_code"])
+            if granted:
+                await admin_tools.record_payment(
+                    ref=session["id"], seller_id=seller_id, plan=plan_key, source="stripe",
+                    amount=(session.get("amount_total") or 0) / 100, currency=session.get("currency") or "usd",
+                )
+                if metadata.get("coupon_code"):
+                    await _redeem_coupon(metadata["coupon_code"])
         else:
             logger.warning(f"stripe checkout.session.completed with incomplete metadata: {metadata}")
     return {"ok": True}
@@ -2686,6 +2766,14 @@ async def health():
     return {"ok": True, "database": "ok", "storage": config.STORAGE, "env": config.APP_ENV}
 
 # ---------- Mount ----------
+# These add their routes to `api`. They import this module back for the shared
+# pieces above, which is why they come after everything is defined.
+import orders  # noqa: E402,F401
+import team  # noqa: E402,F401
+import reports  # noqa: E402,F401
+import admin_tools  # noqa: E402,F401
+import site_pages  # noqa: E402,F401
+
 app.include_router(api)
 
 app.add_middleware(
@@ -2798,6 +2886,20 @@ async def on_startup():
     await db.groups.create_index([("seller_id", 1)])
     await db.orders.create_index([("seller_id", 1), ("created_at", -1)])
     await db.otp_codes.create_index("mobile_number", unique=True)
+    await db.orders.create_index("track_token", unique=True, partialFilterExpression={"track_token": {"$type": "string"}})
+    # Unique so two simultaneous upserts can't create the same row twice.
+    await db.counters.create_index([("seller_id", 1), ("name", 1)], unique=True)
+    await db.shop_views.create_index([("seller_id", 1), ("day", 1)], unique=True)
+    await db.reviews.create_index([("order_id", 1), ("product_id", 1)], unique=True)
+    await db.reviews.create_index([("seller_id", 1), ("created_at", -1)])
+    await db.push_tokens.create_index("token", unique=True)
+    await db.discounts.create_index([("seller_id", 1), ("code", 1)], unique=True)
+    await db.team_members.create_index("seller_id")
+    await db.payments.create_index("ref", unique=True)
+    await db.admin_activity.create_index([("at", -1)])
+    await db.notifications.create_index(
+        "system_key", unique=True, partialFilterExpression={"system_key": {"$type": "string"}}
+    )
     # One-time normalization: rewrite any legacy presigned/direct object-store URLs
     # in products to the stable proxy form so they survive future write-backs.
     async for p in db.products.find({"image_urls": {"$exists": True, "$ne": []}}, {"id": 1, "image_urls": 1}):

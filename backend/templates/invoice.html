@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="robots" content="noindex" />
+<meta name="referrer" content="no-referrer" />
+<title>Invoice {{ invoice.no }}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#1A1A1A;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:820px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:24px;margin:0}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:20px}
+.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.mute{color:#5F5F5D}
+.scroll{overflow-x:auto;margin-top:24px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:9px 8px;border-bottom:1px solid #DDD;text-align:right;vertical-align:top}
+th:first-child,td:first-child{text-align:left}
+th{font-size:12px;color:#5F5F5D}
+.sum{margin:16px 0 0 auto;max-width:320px}
+.sum div{display:flex;justify-content:space-between;padding:4px 8px}
+.sum .total{font-size:18px;font-weight:800;border-top:2px solid #1A1A1A;margin-top:6px;padding-top:10px}
+button{border:0;border-radius:10px;background:#1A1A1A;color:#fff;font:inherit;font-weight:700;padding:12px 20px;margin-bottom:24px;cursor:pointer}
+.void{color:#B94A4A;font-weight:800;font-size:18px;margin:0 0 12px}
+@media print{button{display:none}main{padding:0}}
+</style>
+</head>
+<body>
+<main>
+  <button id="print" type="button">Print or save as PDF</button>
+  {% if order.status == 'Cancelled' %}<p class="void">CANCELLED: this order was cancelled</p>{% endif %}
+  <div class="top">
+    <div>
+      <h1>{{ 'Tax invoice' if invoice.seller.gstin else 'Invoice' }}</h1>
+      <div>No. <b>{{ invoice.no }}</b></div>
+      <div>Date {{ invoice.date }}</div>
+      <div>Order #{{ order.order_no }}</div>
+    </div>
+    <div>
+      <b>{{ invoice.seller.name }}</b>
+      {% if invoice.seller.address %}<div class="pre">{{ invoice.seller.address }}</div>{% endif %}
+      <div>{{ invoice.seller.mobile }}</div>
+      {% if invoice.seller.email %}<div>{{ invoice.seller.email }}</div>{% endif %}
+      {% if invoice.seller.gstin %}<div>GSTIN {{ invoice.seller.gstin }}</div>{% endif %}
+    </div>
+    <div>
+      <div class="mute">Billed to</div>
+      <b>{{ order.buyer_name }}</b>
+      {% if order.buyer_address %}<div class="pre">{{ order.buyer_address }}</div>{% endif %}
+      <div>{{ order.buyer_mobile }}</div>
+      {% if invoice.seller.gstin and tax.place_of_supply %}<div>Place of supply: {{ tax.place_of_supply }}</div>{% endif %}
+    </div>
+  </div>
+  {% set c = order.currency %}
+  <div class="scroll"><table>
+    <thead><tr><th>Item</th>{% if invoice.seller.gstin %}<th>HSN</th>{% endif %}<th>Qty</th><th>Price</th>{% if order.discount %}<th>Discount</th>{% endif %}{% if order.delivery_fee %}<th>Delivery</th>{% endif %}{% if invoice.seller.gstin %}<th>Taxable</th><th>GST</th>{% endif %}<th>Amount</th></tr></thead>
+    <tbody>
+    {% for line in tax.lines %}
+      <tr><td>{{ line.title }}{% if line.options %}<div class="mute">{{ line.options }}</div>{% endif %}</td>{% if invoice.seller.gstin %}<td>{{ line.hsn_code }}</td>{% endif %}<td>{{ line.quantity }}</td><td>{{ line.price|money(c, always_decimals=True) }}</td>{% if order.discount %}<td>{{ line.discount|money(c, always_decimals=True) }}</td>{% endif %}{% if order.delivery_fee %}<td>{{ line.delivery|money(c, always_decimals=True) }}</td>{% endif %}{% if invoice.seller.gstin %}<td>{{ line.taxable|money(c, always_decimals=True) }}</td><td>{{ '%g'|format(line.gst_rate) }}%<br>{{ line.tax|money(c, always_decimals=True) }}</td>{% endif %}<td>{{ line.amount|money(c, always_decimals=True) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="sum">
+    {% if invoice.seller.gstin %}<div><span>Taxable value</span><span>{{ tax.taxable|money(c, always_decimals=True) }}</span></div>
+    {% for t in tax.taxes %}<div><span>{{ t.label }}</span><span>{{ t.amount|money(c, always_decimals=True) }}</span></div>{% endfor %}{% endif %}
+    <div class="total"><span>Total</span><span>{{ tax.total|money(c, always_decimals=True) }}</span></div>
+    {% if order.payment_status == 'paid' %}<div><b>Paid</b></div>{% endif %}
+  </div>
+  {% if invoice.seller.gstin %}<p class="mute">Prices include GST.</p>{% endif %}
+</main>
+<script nonce="{{ csp_nonce }}">document.getElementById('print').addEventListener('click', ()=>window.print());</script>
+</body>
+</html>
