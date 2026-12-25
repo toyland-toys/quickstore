@@ -1,16 +1,17 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Pressable, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
 
 export default function MetalRates() {
+  useThemeMode();
   const router = useRouter();
   const [gold, setGold] = useState('');
   const [silver, setSilver] = useState('');
@@ -79,10 +80,10 @@ export default function MetalRates() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
   helper: { color: theme.color.onSurfaceMuted, fontSize: 13, marginBottom: 20, lineHeight: 19 },
   updatedAt: { color: theme.color.onSurfaceMuted, fontSize: 12, marginBottom: 16 },
-});
+}));

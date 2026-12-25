@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -15,6 +15,7 @@ const TEXTS = ['upi_id', 'upi_name', 'gstin', 'legal_name', 'invoice_prefix'] as
 type Field = typeof NUMBERS[number] | typeof TEXTS[number];
 
 export default function ShopPayments() {
+  useThemeMode();
   const role = useRole();
   const [form, setForm] = useState<Record<Field, string> | null>(null);
   const [saving, setSaving] = useState(false);

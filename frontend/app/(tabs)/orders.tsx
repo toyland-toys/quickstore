@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Pressable, Modal } from 'react-native';
+import { View, Pressable, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -20,6 +20,7 @@ const PAYMENTS = [{ value: '', label: 'Any' }, ...Object.entries(PAYMENT_LABEL).
 const NO_FILTERS = { min_total: '', max_total: '', date_from: '', date_to: '', payment: '' };
 
 export default function Orders() {
+  useThemeMode();
   const router = useRouter();
   const role = useRole();
   const [tab, setTab] = useState('Pending');
@@ -83,11 +84,11 @@ export default function Orders() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 10 }}>
                 <View style={[ui.pill, { backgroundColor: color.bg }]}><Text style={[ui.pillText, { color: color.fg }]}>{item.status}</Text></View>
                 {item.payment_status !== 'unpaid' ? (
-                  <View style={[ui.pill, { backgroundColor: item.payment_status === 'paid' ? '#E0EFE7' : '#FBEFD0' }]}>
-                    <Text style={[ui.pillText, { color: item.payment_status === 'paid' ? '#317159' : '#8A5F0A' }]}>{PAYMENT_LABEL[item.payment_status]}</Text>
+                  <View style={[ui.pill, { backgroundColor: (item.payment_status === 'paid' ? theme.color.green : theme.color.amber).bg }]}>
+                    <Text style={[ui.pillText, { color: (item.payment_status === 'paid' ? theme.color.green : theme.color.amber).fg }]}>{PAYMENT_LABEL[item.payment_status]}</Text>
                   </View>
                 ) : null}
-                {item.channel === 'whatsapp' ? <View style={[ui.pill, { backgroundColor: '#E0F4E6' }]}><Text style={[ui.pillText, { color: '#12703C' }]}>WhatsApp</Text></View> : null}
+                {item.channel === 'whatsapp' ? <View style={[ui.pill, { backgroundColor: theme.color.whatsapp.bg }]}><Text style={[ui.pillText, { color: theme.color.whatsapp.fg }]}>WhatsApp</Text></View> : null}
               </View>
               {item.items.slice(0, 3).map((it: any, i: number) => (
                 <Text raw key={i} numberOfLines={1} style={{ fontSize: 13 }}>{it.quantity}× {it.title}{optionsText(it.options) ? ` (${optionsText(it.options)})` : ''}</Text>
@@ -146,7 +147,7 @@ export default function Orders() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { paddingHorizontal: 20, paddingTop: 8, gap: 12 },
   title: { fontSize: 28, fontWeight: '700' },
@@ -158,4 +159,4 @@ const styles = StyleSheet.create({
   sheetLabel: { fontSize: 13, fontWeight: '600', color: theme.color.onSurfaceMuted, marginBottom: 8 },
   clearBtn: { paddingHorizontal: 18, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center', justifyContent: 'center' },
   clearBtnText: { color: theme.color.onSurfaceMuted, fontWeight: '600' },
-});
+}));

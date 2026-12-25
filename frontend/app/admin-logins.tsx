@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { adminApi, useAdmin } from '@/src/api/admin';
 import { setAdminToken } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
@@ -24,6 +24,7 @@ const goodPin = (pin: string) => {
 const pinProps = { keyboardType: 'number-pad', secureTextEntry: true, maxLength: 10 } as const;
 
 function MyPin() {
+  useThemeMode();
   const router = useRouter();
   const [current, setCurrent] = useState('');
   const [pin, setPin] = useState('');
@@ -48,6 +49,7 @@ function MyPin() {
 }
 
 function Logins() {
+  useThemeMode();
   const [logins, setLogins] = useState<any[] | null>(null);
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
@@ -113,6 +115,7 @@ function Logins() {
 }
 
 export default function AdminLogins() {
+  useThemeMode();
   const owner = useAdmin()?.role === 'owner';
   return <English><Screen title={owner ? 'Admin logins' : 'Change my PIN'}>{owner ? <Logins /> : <MyPin />}</Screen></English>;
 }

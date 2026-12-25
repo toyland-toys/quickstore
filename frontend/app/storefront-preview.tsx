@@ -5,8 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import { theme, STATUS_COLORS } from '@/src/theme';
+// The buyer's view keeps the shop's own theme, whatever mode this app is in.
+import { lightTheme as theme, LIGHT_STATUS_COLORS as STATUS_COLORS } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { money } from '@/src/session';
 import { publicShopOriginDisplay } from '@/src/config';
@@ -42,6 +44,7 @@ export default function StorefrontPreview() {
 
   return (
     <SafeAreaView style={[styles.safe, isDark && { backgroundColor: dark.bg }]} edges={['top', 'bottom']}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <View style={styles.topBar}>
         <Pressable testID="preview-back" onPress={() => router.back()}><Ionicons name="chevron-back" size={26} color={isDark ? dark.ink : theme.color.onSurface} /></Pressable>
         <View style={styles.urlBar}><Ionicons name="lock-closed" size={11} color={theme.color.onSurfaceMuted} /><Text style={styles.urlText}>{publicShopOriginDisplay()}/{data.seller.handle}</Text></View>

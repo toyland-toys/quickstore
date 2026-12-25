@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, TextInput, Modal, ScrollView } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, TextInput, Modal, ScrollView } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi, useAdmin } from '@/src/api/admin';
 import { ui } from '@/src/components/ui';
 import { download } from '@/src/utils/download';
@@ -24,6 +25,7 @@ function timeAgo(iso?: string) {
 }
 
 export default function AdminSellers() {
+  useThemeMode();
   const router = useRouter();
   const role = useAdmin()?.role;
   const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string }>();
@@ -411,9 +413,9 @@ export default function AdminSellers() {
               {role === 'owner' ? (<>
               <Text style={[styles.heading, { color: theme.color.error }]}>Danger zone</Text>
               <Pressable testID="delete-seller-btn" style={styles.deleteBtn} onPress={deleteSeller} disabled={busy}>
-                {busy ? <ActivityIndicator color="#fff" /> : (
+                {busy ? <ActivityIndicator color={theme.color.onBrand} /> : (
                   <>
-                    <Ionicons name="trash" size={18} color="#fff" />
+                    <Ionicons name="trash" size={18} color={theme.color.onBrand} />
                     <Text style={styles.deleteBtnText}>Delete seller permanently</Text>
                   </>
                 )}
@@ -428,7 +430,7 @@ export default function AdminSellers() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -447,7 +449,7 @@ const styles = StyleSheet.create({
   rowSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
   planPill: { backgroundColor: theme.color.brandTertiary, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   planPillText: { fontSize: 11, fontWeight: '700', color: theme.color.brand },
-  suspendedPill: { backgroundColor: '#F2DCDC' },
+  suspendedPill: { backgroundColor: theme.color.red.bg },
   suspendedPillText: { color: theme.color.error },
   detailName: { fontSize: 22, fontWeight: '700' },
   detailSub: { color: theme.color.onSurfaceMuted, fontSize: 13, marginTop: 4 },
@@ -463,5 +465,5 @@ const styles = StyleSheet.create({
   secondaryBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: theme.color.border, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 16, backgroundColor: theme.color.surfaceSecondary },
   secondaryBtnText: { fontWeight: '600', color: theme.color.onSurface },
   deleteBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: theme.color.error, borderRadius: 14, paddingVertical: 14, marginTop: 10 },
-  deleteBtnText: { color: '#fff', fontWeight: '700' },
-});
+  deleteBtnText: { color: theme.color.onBrand, fontWeight: '700' },
+}));

@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { Screen, ui } from '@/src/components/ui';
@@ -13,6 +13,7 @@ import { notify } from '@/src/utils/alert';
 /** The app's own language, then the language of the shop buyers see. Also
  *  opened from the sign-up screen, where there is no shop yet. */
 export default function LanguageScreen() {
+  useThemeMode();
   const current = useLanguage();
   const [options, setOptions] = useState<LanguageOption[]>(BUILT_IN);
   const [busy, setBusy] = useState('');
@@ -46,6 +47,7 @@ export default function LanguageScreen() {
 }
 
 function ShopLanguage({ shop, options }: { shop: any; options: LanguageOption[] }) {
+  useThemeMode();
   const [main, setMain] = useState<string>(shop.language || 'en');
   const [others, setOthers] = useState<string[]>(shop.buyer_languages || []);
   const [saving, setSaving] = useState(false);

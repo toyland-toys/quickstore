@@ -1,16 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Pressable, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { adminApi, adminSignIn, adminSignOut, useAdmin } from '@/src/api/admin';
-import { MenuRow } from '@/src/components/ui';
+import { MenuRow, ThemeButton } from '@/src/components/ui';
 import { English } from '@/src/i18n';
 
 export default function Admin() {
+  useThemeMode();
   const router = useRouter();
   const who = useAdmin();
   const authed = !!who;
@@ -46,7 +48,10 @@ export default function Admin() {
         <View style={styles.header}>
           <Pressable testID="admin-back" onPress={() => router.back()}><Ionicons name="chevron-back" size={26} color={theme.color.onSurface} /></Pressable>
           <Text style={styles.title}>Admin</Text>
-          {authed ? <Pressable testID="admin-sign-out" hitSlop={8} onPress={() => { setStats(null); adminSignOut(); }}><Text style={{ color: theme.color.brand, fontWeight: '700' }}>Sign out</Text></Pressable> : <View style={{ width: 26 }} />}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <ThemeButton />
+            {authed ? <Pressable testID="admin-sign-out" hitSlop={8} onPress={() => { setStats(null); adminSignOut(); }}><Text style={{ color: theme.color.brand, fontWeight: '700' }}>Sign out</Text></Pressable> : null}
+          </View>
         </View>
 
         {!authed ? (
@@ -138,6 +143,7 @@ export default function Admin() {
 }
 
 function StatCard({ label, value, onPress, warn }: { label: string; value: string | number; onPress?: () => void; warn?: boolean }) {
+  useThemeMode();
   const content = (
     <>
       <Text style={styles.statLabel}>{label}</Text>
@@ -150,7 +156,7 @@ function StatCard({ label, value, onPress, warn }: { label: string; value: strin
   return <View style={styles.statCard}>{content}</View>;
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -166,4 +172,4 @@ const styles = StyleSheet.create({
   planRowDivider: { borderBottomWidth: 1, borderBottomColor: theme.color.border },
   planRowLabel: { fontSize: 14, color: theme.color.onSurface, fontWeight: '600' },
   planRowValue: { fontSize: 14, color: theme.color.onSurfaceMuted, fontWeight: '700' },
-});
+}));

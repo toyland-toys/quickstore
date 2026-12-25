@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { theme } from '@/src/theme';
+import { Pressable, View } from 'react-native';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { PagedList, Screen, SearchBar, ui, usePagedList, when } from '@/src/components/ui';
 import { English, Text } from '@/src/i18n';
@@ -10,6 +10,7 @@ import { download } from '@/src/utils/download';
 const monthName = (m: string) => new Date(`${m}-01T00:00`).toLocaleDateString([], { month: 'short', year: 'numeric' });
 
 export default function AdminRevenue() {
+  useThemeMode();
   const [q, setQ] = useState('');
   const list = usePagedList(`/admin/revenue?q=${encodeURIComponent(q.trim())}`, adminApi);
   const data = list.extra;
@@ -61,8 +62,8 @@ export default function AdminRevenue() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   big: { fontSize: 26, fontWeight: '700', marginTop: 2 },
   track: { height: 6, borderRadius: 3, backgroundColor: theme.color.surfaceTertiary, marginTop: 4 },
   fill: { height: 6, borderRadius: 3, backgroundColor: theme.color.brand },
-});
+}));

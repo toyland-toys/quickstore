@@ -1,9 +1,10 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Modal, ScrollView } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, Modal, ScrollView } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi, useAdmin } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -44,6 +45,7 @@ function mappingSteps(domain: string): string[] {
  * mappingSteps above) -- this screen tracks the request and its outcome,
  * it doesn't perform the mapping itself. */
 export default function AdminDomains() {
+  useThemeMode();
   const router = useRouter();
   const role = useAdmin()?.role;
   const [filter, setFilter] = useState<StatusFilter>('pending');
@@ -245,7 +247,7 @@ export default function AdminDomains() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -269,4 +271,4 @@ const styles = StyleSheet.create({
   stepRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
   stepNumber: { width: 22, height: 22, borderRadius: 11, backgroundColor: theme.color.brandTertiary, color: theme.color.brand, textAlign: 'center', fontSize: 12, fontWeight: '700', lineHeight: 22 },
   stepText: { flex: 1, fontSize: 13, color: theme.color.onSurface, lineHeight: 19 },
-});
+}));

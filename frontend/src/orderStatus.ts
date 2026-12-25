@@ -1,9 +1,11 @@
+import { theme } from '@/src/theme';
+
 export const ORDER_COLORS: Record<string, { bg: string; fg: string }> = {
-  Pending: { bg: '#FBEFD0', fg: '#8A5F0A' },
-  Accepted: { bg: '#E2EAF7', fg: '#2D4F8E' },
-  Shipped: { bg: '#ECE3F4', fg: '#6A3589' },
-  Delivered: { bg: '#E0EFE7', fg: '#317159' },
-  Cancelled: { bg: '#F2DCDC', fg: '#A33C3C' },
+  get Pending() { return theme.color.amber; },
+  get Accepted() { return theme.color.blue; },
+  get Shipped() { return theme.color.purple; },
+  get Delivered() { return theme.color.green; },
+  get Cancelled() { return theme.color.red; },
 };
 
 /** The step that normally comes next, and what its button says. */

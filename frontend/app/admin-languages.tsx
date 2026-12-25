@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -21,6 +21,7 @@ const STEPS = [
 ];
 
 export default function AdminLanguages() {
+  useThemeMode();
   const [items, setItems] = useState<any[] | null>(null);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');

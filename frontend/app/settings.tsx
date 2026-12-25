@@ -1,17 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api, clearToken } from '@/src/api/client';
-import { MenuRow } from '@/src/components/ui';
+import { MenuRow, ThemePicker } from '@/src/components/ui';
 import { useRole } from '@/src/session';
 import { unregisterPush } from '@/src/push';
 
 export default function Settings() {
+  useThemeMode();
   const router = useRouter();
   const role = useRole();
   const [me, setMe] = useState<any>(null);
@@ -62,6 +63,7 @@ export default function Settings() {
             <MenuRow testID="settings-custom-domain-btn" icon="globe-outline" title="Custom domain" sub="Use your own domain instead of a NowSell handle (Enterprise)" onPress={() => router.push('/custom-domain')} />
           </>
         ) : null}
+        <ThemePicker />
         <MenuRow testID="settings-language-btn" icon="language-outline" title="Language" sub="For the app and your shop" onPress={() => router.push('/language')} />
         <MenuRow testID="settings-support-btn" icon="help-buoy-outline" title="Contact support" sub="WhatsApp us, or email as a backup" onPress={() => router.push('/support')} />
         <MenuRow
@@ -80,7 +82,7 @@ export default function Settings() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -89,6 +91,6 @@ const styles = StyleSheet.create({
   profileName: { fontSize: 17, fontWeight: '700' },
   profileSub: { color: theme.color.onSurfaceMuted, fontSize: 13, marginTop: 2 },
   settingsBadge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: theme.color.error, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, marginRight: 8 },
-  settingsBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  settingsBadgeText: { color: theme.color.onBrand, fontSize: 11, fontWeight: '700' },
   logoutRow: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 },
-});
+}));

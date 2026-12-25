@@ -661,5 +661,8 @@
  "Enter the UPI reference number from your payment app": "पेमेंट ऐप से UPI रेफ़रेंस नंबर लिखें",
  "This order was cancelled. Contact the seller.": "यह ऑर्डर रद्द हो गया। विक्रेता से संपर्क करें।",
  "The seller has already marked this order as paid": "विक्रेता इस ऑर्डर का पेमेंट दर्ज कर चुके हैं",
- "You've already reviewed this product": "आप इस प्रोडक्ट का रिव्यू दे चुके हैं"
+ "You've already reviewed this product": "आप इस प्रोडक्ट का रिव्यू दे चुके हैं",
+ "App theme": "ऐप की थीम",
+ "System default": "फ़ोन के हिसाब से",
+ "Only for this app on this device. Your shop page has its own theme in Store.": "केवल इस फ़ोन पर इस ऐप के लिए। आपकी दुकान की थीम 'दुकान' में अलग से चुनें।"
 }

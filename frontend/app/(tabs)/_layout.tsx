@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { Text, useT } from '@/src/i18n';
 import { money, useRole } from '@/src/session';
@@ -43,6 +43,7 @@ function useNewOrders() {
 }
 
 export default function TabsLayout() {
+  useThemeMode();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const role = useRole();
@@ -73,7 +74,7 @@ export default function TabsLayout() {
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: theme.color.brand,
-          tabBarInactiveTintColor: '#9A9A98',
+          tabBarInactiveTintColor: theme.color.inactive,
           tabBarStyle: {
             backgroundColor: theme.color.surfaceSecondary,
             borderTopColor: theme.color.border,
@@ -95,20 +96,20 @@ export default function TabsLayout() {
           testID="new-order-banner" accessibilityRole="alert" style={[styles.banner, { top: insets.top + 8 }]}
           onPress={() => { clear(); router.push({ pathname: '/order/[id]', params: { id: arrived.id } }); }}
         >
-          <Ionicons name="receipt" size={20} color="#fff" />
+          <Ionicons name="receipt" size={20} color={theme.color.onSurfaceInverse} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.bannerTitle}>{`New order #${arrived.order_no}`}</Text>
             <Text raw style={styles.bannerSub} numberOfLines={1}>{arrived.buyer_name} · {money(arrived.total)}</Text>
           </View>
-          <Pressable accessibilityLabel="Dismiss" hitSlop={10} onPress={clear}><Ionicons name="close" size={20} color="#fff" /></Pressable>
+          <Pressable accessibilityLabel="Dismiss" hitSlop={10} onPress={clear}><Ionicons name="close" size={20} color={theme.color.onSurfaceInverse} /></Pressable>
         </Pressable>
       ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   banner: { position: 'absolute', left: 12, right: 12, maxWidth: 480, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.color.surfaceInverse, borderRadius: 16, padding: 14, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
-  bannerTitle: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  bannerSub: { color: '#E5E5E3', fontSize: 13, marginTop: 1 },
-});
+  bannerTitle: { color: theme.color.onSurfaceInverse, fontWeight: '700', fontSize: 15 },
+  bannerSub: { color: theme.color.onSurfaceInverse, fontSize: 13, marginTop: 1 },
+}));

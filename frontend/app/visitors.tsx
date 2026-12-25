@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, FlatList, ActivityIndicator, Linking, RefreshControl } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, Linking, RefreshControl } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 
 function timeAgo(iso: string) {
@@ -25,6 +25,7 @@ function initials(name: string) {
 }
 
 export default function Visitors() {
+  useThemeMode();
   const router = useRouter();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,7 +105,7 @@ export default function Visitors() {
                   <Pressable testID={`call-${item.id}`} onPress={() => call(item.mobile)} style={styles.actionBtn}>
                     <Ionicons name="call" size={18} color={theme.color.brand} />
                   </Pressable>
-                  <Pressable testID={`wa-${item.id}`} onPress={() => whats(item.mobile)} style={[styles.actionBtn, { backgroundColor: '#E0F4E6' }]}>
+                  <Pressable testID={`wa-${item.id}`} onPress={() => whats(item.mobile)} style={[styles.actionBtn, { backgroundColor: theme.color.whatsapp.bg }]}>
                     <Ionicons name="logo-whatsapp" size={18} color="#25D366" />
                   </Pressable>
                 </View>
@@ -117,7 +118,7 @@ export default function Visitors() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -135,4 +136,4 @@ const styles = StyleSheet.create({
   mobile: { fontSize: 13, color: theme.color.onSurface, marginTop: 1 },
   time: { fontSize: 11, color: theme.color.onSurfaceMuted, marginTop: 2 },
   actionBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: theme.color.brandTertiary, alignItems: 'center', justifyContent: 'center' },
-});
+}));

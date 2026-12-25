@@ -1,7 +1,7 @@
 import React from 'react';
-import { Pressable, StyleSheet, View, ActivityIndicator } from 'react-native';
+import { Pressable, View, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
-import { theme } from '../theme';
+import { theme, themed, useThemeMode } from '../theme';
 import * as Haptics from 'expo-haptics';
 
 type Props = {
@@ -15,6 +15,7 @@ type Props = {
 };
 
 export function PrimaryButton({ title, onPress, variant = 'primary', disabled, loading, testID, icon }: Props) {
+  useThemeMode();
   const isP = variant === 'primary';
   const isS = variant === 'secondary';
   const handle = () => {
@@ -50,7 +51,7 @@ export function PrimaryButton({ title, onPress, variant = 'primary', disabled, l
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   base: {
     height: 52,
     borderRadius: theme.radius.md,
@@ -62,4 +63,4 @@ const styles = StyleSheet.create({
   secondary: { backgroundColor: theme.color.brandTertiary },
   ghost: { backgroundColor: 'transparent' },
   text: { fontSize: theme.font.lg, fontWeight: '600' },
-});
+}));

@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Pressable } from 'react-native';
+import { View, Pressable } from 'react-native';
 import { Text } from '@/src/i18n';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
 
 const KEYS = ['1','2','3','4','5','6','7','8','9','','0','del'];
 
 export default function PinSetup() {
+  useThemeMode();
   const router = useRouter();
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -94,7 +95,7 @@ export default function PinSetup() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   body: { flex: 1, paddingHorizontal: 20, paddingTop: 24, alignItems: 'center' },
   title: { fontSize: 24, fontWeight: '700', color: theme.color.onSurface },
@@ -106,4 +107,4 @@ const styles = StyleSheet.create({
   pad: { flexDirection: 'row', flexWrap: 'wrap', width: 280, marginTop: 24, marginBottom: 24 },
   key: { width: '33.333%', height: 64, alignItems: 'center', justifyContent: 'center', borderRadius: theme.radius.md },
   keyText: { fontSize: 30, color: theme.color.onSurface, fontWeight: '500' },
-});
+}));

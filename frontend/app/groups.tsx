@@ -1,15 +1,16 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, TextInput, FlatList } from 'react-native';
+import { View, Pressable, TextInput, FlatList } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
 import { confirmAction } from '@/src/utils/alert';
 
 export default function Groups() {
+  useThemeMode();
   const router = useRouter();
   const [name, setName] = useState('');
   const [items, setItems] = useState<any[]>([]);
@@ -66,12 +67,12 @@ export default function Groups() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
   inputRow: { flexDirection: 'row', gap: 8 },
-  input: { flex: 1, height: 48, backgroundColor: theme.color.surfaceSecondary, borderWidth: 1, borderColor: theme.color.border, borderRadius: 12, paddingHorizontal: 12 },
+  input: { flex: 1, height: 48, backgroundColor: theme.color.surfaceSecondary, borderWidth: 1, borderColor: theme.color.border, borderRadius: 12, paddingHorizontal: 12, color: theme.color.onSurface },
   addBtn: { width: 48, height: 48, borderRadius: 12, backgroundColor: theme.color.brand, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: theme.color.border },
-});
+}));

@@ -1,16 +1,17 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { View, ScrollView, Pressable, RefreshControl } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { publicShopOriginDisplay } from '@/src/config';
 import { money, useRole } from '@/src/session';
-import { MenuRow } from '@/src/components/ui';
+import { MenuRow, ThemeButton } from '@/src/components/ui';
 
 export default function Home() {
+  useThemeMode();
   const router = useRouter();
   const role = useRole();
   const [me, setMe] = useState<any>(null);
@@ -63,12 +64,13 @@ export default function Home() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
       >
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <View>
+          <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
             <Text style={styles.hello}>Hello,</Text>
             <Text raw style={styles.shopName} testID="home-shop-name">{me?.shop?.title || me?.handle || 'your shop'}</Text>
             <Text style={styles.handleLine}>{publicShopOriginDisplay()}/{me?.handle || '—'}</Text>
           </View>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <ThemeButton style={styles.iconBtn} />
             <Pressable testID="home-notifications-btn" onPress={() => router.push('/notifications')} style={styles.iconBtn}>
               <Ionicons name="notifications-outline" size={22} color={theme.color.onSurface} />
               {unreadCount > 0 ? (
@@ -85,10 +87,10 @@ export default function Home() {
 
         {criticalBanner ? (
           <View testID="home-critical-banner" style={styles.criticalBanner}>
-            <Ionicons name="warning" size={20} color="#B3261E" style={{ marginTop: 1 }} />
+            <Ionicons name="warning" size={20} color={theme.color.red.fg} style={{ marginTop: 1 }} />
             <Text style={styles.criticalBannerText}>{criticalBanner.text}</Text>
             <Pressable testID="home-critical-banner-close" onPress={dismissBanner} hitSlop={10}>
-              <Ionicons name="close" size={18} color="#B3261E" />
+              <Ionicons name="close" size={18} color={theme.color.red.fg} />
             </Pressable>
           </View>
         ) : null}
@@ -156,18 +158,18 @@ export default function Home() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   hello: { color: theme.color.onSurfaceMuted, fontSize: 13 },
   shopName: { fontSize: 22, fontWeight: '700', color: theme.color.onSurface, marginTop: 2 },
   handleLine: { color: theme.color.brand, fontSize: 12, marginTop: 2 },
   iconBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surfaceSecondary, borderWidth: 1, borderColor: theme.color.border },
   badge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: theme.color.error, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  badgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  criticalBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#F4D9D6', borderRadius: 12, padding: 12, marginTop: 14, borderWidth: 1, borderColor: '#E3B6B0' },
-  criticalBannerText: { flex: 1, fontSize: 13, color: '#B3261E', fontWeight: '600' },
-  trialBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FBEFD0', borderRadius: 14, padding: 14, marginTop: 16, borderWidth: 1, borderColor: '#EBD9A6' },
-  trialBannerExpired: { backgroundColor: '#F2DCDC', borderColor: '#E3BDBD' },
+  badgeText: { color: theme.color.onBrand, fontSize: 10, fontWeight: '700' },
+  criticalBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: theme.color.red.bg, borderRadius: 12, padding: 12, marginTop: 14, borderWidth: 1, borderColor: theme.color.red.line },
+  criticalBannerText: { flex: 1, fontSize: 13, color: theme.color.red.fg, fontWeight: '600' },
+  trialBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: theme.color.amber.bg, borderRadius: 14, padding: 14, marginTop: 16, borderWidth: 1, borderColor: theme.color.amber.line },
+  trialBannerExpired: { backgroundColor: theme.color.red.bg, borderColor: theme.color.red.line },
   trialBannerText: { flex: 1, fontSize: 13, fontWeight: '600', color: theme.color.warning },
   trialBannerTextExpired: { color: theme.color.error },
   statsRow: { flexDirection: 'row', marginTop: 20 },
@@ -177,4 +179,4 @@ const styles = StyleSheet.create({
   section: { fontSize: 14, fontWeight: '700', marginTop: 24, marginBottom: 12 },
   empty: { padding: 16, backgroundColor: theme.color.surfaceSecondary, borderRadius: 12, borderWidth: 1, borderColor: theme.color.border },
   orderRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: theme.color.border },
-});
+}));

@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, FlatList, ActivityIndicator } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
 
@@ -24,6 +24,7 @@ function timeAgo(iso?: string) {
  * this screen marks everything currently shown as read, which is what
  * clears the badge on the home screen bell / Settings entry. */
 export default function Notifications() {
+  useThemeMode();
   const router = useRouter();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,7 +72,7 @@ export default function Notifications() {
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                 {item.priority === 'critical' ? (
                   <View style={styles.criticalTag}>
-                    <Ionicons name="warning" size={12} color="#B3261E" />
+                    <Ionicons name="warning" size={12} color={theme.color.red.fg} />
                     <Text style={styles.criticalTagText}>Critical</Text>
                   </View>
                 ) : <View />}
@@ -91,16 +92,16 @@ export default function Notifications() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
   empty: { textAlign: 'center', color: theme.color.onSurfaceMuted, marginTop: 40 },
   card: { backgroundColor: theme.color.surfaceSecondary, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: theme.color.border, marginBottom: 12 },
-  criticalCard: { borderColor: '#E3B6B0' },
+  criticalCard: { borderColor: theme.color.red.line },
   criticalTag: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  criticalTagText: { fontSize: 11, fontWeight: '700', color: '#B3261E' },
+  criticalTagText: { fontSize: 11, fontWeight: '700', color: theme.color.red.fg },
   time: { fontSize: 11, color: theme.color.onSurfaceMuted },
   text: { fontSize: 14, color: theme.color.onSurface, marginTop: 8 },
   dismissLink: { color: theme.color.brand, fontWeight: '600', fontSize: 12 },
-});
+}));

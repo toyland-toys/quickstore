@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, ScrollView, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, ScrollView, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { theme, STATUS_OPTIONS, STATUS_COLORS } from '@/src/theme';
+import { theme, STATUS_OPTIONS, STATUS_COLORS, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
@@ -19,6 +19,7 @@ type TypeField = { key: string; label: string; kind: 'select' | 'text' | 'number
 type Catalogue = Record<string, { name: string; variants: TypeField[]; specs: TypeField[] }>;
 
 export function ProductForm({ mode }: Props) {
+  useThemeMode();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const shop = useSession()?.shop;
@@ -348,7 +349,7 @@ export function ProductForm({ mode }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   headerTitle: { fontSize: 17, fontWeight: '700' },
@@ -359,4 +360,4 @@ const styles = StyleSheet.create({
   computedPriceBox: { backgroundColor: theme.color.brandTertiary, borderRadius: 14, padding: 14, marginBottom: 18 },
   computedPriceValue: { fontSize: 24, fontWeight: '700', color: theme.color.brand, marginTop: 4 },
   helper: { color: theme.color.onSurfaceMuted, fontSize: 11, marginTop: 6 },
-});
+}));

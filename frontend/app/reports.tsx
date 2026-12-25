@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { theme } from '@/src/theme';
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -31,6 +31,7 @@ function bars(days: any[]) {
 const short = (day: string) => new Date(`${day}T00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' });
 
 export default function Reports() {
+  useThemeMode();
   const [range, setRange] = useState<typeof RANGES[number]['value']>('30');
   const [from, setFrom] = useState(daysAgo(29));
   const [to, setTo] = useState(daysAgo(0));
@@ -126,7 +127,7 @@ export default function Reports() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   big: { fontSize: 36, fontWeight: '700' },
   chart: { height: 160, flexDirection: 'row', alignItems: 'flex-end', gap: 2, marginTop: 16, marginBottom: 6, borderBottomWidth: 1, borderBottomColor: theme.color.border },
   slot: { flex: 1, height: '100%', justifyContent: 'flex-end' },
@@ -136,4 +137,4 @@ const styles = StyleSheet.create({
   value: { fontSize: 20, fontWeight: '700', marginTop: 4 },
   track: { height: 6, borderRadius: 3, backgroundColor: theme.color.surfaceTertiary, marginTop: 6 },
   fill: { height: 6, borderRadius: 3, backgroundColor: theme.color.brand },
-});
+}));

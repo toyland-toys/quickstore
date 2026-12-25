@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
+import { View, KeyboardAvoidingView, Platform, Pressable } from 'react-native';
 import { Text } from '@/src/i18n';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
 
 export default function PhoneScreen() {
+  useThemeMode();
   const router = useRouter();
   const [mobile, setMobile] = useState('+91');
   const [loading, setLoading] = useState(false);
@@ -66,7 +67,7 @@ export default function PhoneScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   language: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -16, marginBottom: 16 },
   body: { flex: 1, paddingHorizontal: 20, paddingTop: 32 },
@@ -75,4 +76,4 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 15, color: theme.color.onSurfaceMuted, marginTop: 6 },
   helper: { fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: -4 },
   footer: { padding: 20, paddingTop: 8 },
-});
+}));

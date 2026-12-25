@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -31,6 +32,7 @@ function timeAgo(iso?: string) {
  * priorities always appear in the seller's Notifications screen. See
  * backend server.py's "Notifications" section. */
 export default function AdminNotifications() {
+  useThemeMode();
   const router = useRouter();
   const [historyQuery, setHistoryQuery] = useState('');
   const [planKeys, setPlanKeys] = useState<string[]>([]);
@@ -265,7 +267,7 @@ export default function AdminNotifications() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -284,11 +286,11 @@ const styles = StyleSheet.create({
   sellerRowText: { fontSize: 13, color: theme.color.onSurface },
   card: { backgroundColor: theme.color.surfaceSecondary, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: theme.color.border, marginBottom: 12 },
   priorityPill: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, alignSelf: 'flex-start' },
-  priorityCritical: { backgroundColor: '#F4D9D6' },
+  priorityCritical: { backgroundColor: theme.color.red.bg },
   priorityStandard: { backgroundColor: theme.color.brandTertiary },
   priorityPillText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
   time: { fontSize: 11, color: theme.color.onSurfaceMuted },
   messageText: { fontSize: 14, color: theme.color.onSurface, marginTop: 8 },
   audienceLine: { fontSize: 11, color: theme.color.onSurfaceMuted, marginTop: 6 },
   retractLink: { color: theme.color.error, fontWeight: '600', fontSize: 12 },
-});
+}));

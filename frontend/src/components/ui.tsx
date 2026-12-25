@@ -1,14 +1,15 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode, setThemeChoice, useThemeChoice } from '@/src/theme';
 import { Text, useT } from '@/src/i18n';
 
 /** Pieces shared by the screens that list and edit things. */
 
 export function Screen({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+  useThemeMode();
   const router = useRouter();
   return (
     <SafeAreaView style={ui.safe} edges={['top', 'bottom']}>
@@ -25,6 +26,7 @@ export function Screen({ title, right, children }: { title: string; right?: Reac
 }
 
 export function SearchBar({ value, onChange, placeholder, testID }: { value: string; onChange: (v: string) => void; placeholder: string; testID?: string }) {
+  useThemeMode();
   const t = useT();
   return (
     <View style={ui.search}>
@@ -45,6 +47,7 @@ export function SearchBar({ value, onChange, placeholder, testID }: { value: str
 export function Chips<T extends string>({ options, value, onChange, testID }: {
   options: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void; testID?: string;
 }) {
+  useThemeMode();
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingVertical: 2 }}>
       {options.map(o => (
@@ -59,6 +62,7 @@ export function Chips<T extends string>({ options, value, onChange, testID }: {
 export function MenuRow({ icon, title, sub, onPress, testID, right }: {
   icon: React.ComponentProps<typeof Ionicons>['name']; title: string; sub?: string; onPress: () => void; testID?: string; right?: React.ReactNode;
 }) {
+  useThemeMode();
   return (
     <Pressable testID={testID} onPress={onPress} style={[ui.card, ui.menu]}>
       <Ionicons name={icon} size={22} color={theme.color.brand} />
@@ -122,6 +126,7 @@ export function PagedList({ list, renderItem, empty, header, noun }: {
   list: ReturnType<typeof usePagedList>; renderItem: (item: any) => React.ReactElement; empty: string;
   header?: React.ReactElement | null; noun: string;
 }) {
+  useThemeMode();
   const first = list.loading && list.items.length === 0;
   return (
     <FlatList
@@ -142,7 +147,7 @@ export function PagedList({ list, renderItem, empty, header, noun }: {
 
 export const when = (iso: string) => new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export const ui = StyleSheet.create({
+export const ui = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -165,4 +170,46 @@ export const ui = StyleSheet.create({
   btnText: { color: theme.color.brand, fontWeight: '700' },
   pill: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   pillText: { fontSize: 11, fontWeight: '700' },
-});
+}));
+
+/** The sun and moon button: switches between light and dark. "System default"
+ *  is in Settings. */
+export function ThemeButton({ style }: { style?: object }) {
+  const dark = useThemeMode() === 'dark';
+  return (
+    <Pressable testID="theme-toggle" accessibilityRole="button" accessibilityLabel={dark ? 'Switch to light mode' : 'Switch to dark mode'} hitSlop={8} style={style} onPress={() => setThemeChoice(dark ? 'light' : 'dark')}>
+      <Ionicons name={dark ? 'sunny-outline' : 'moon-outline'} size={22} color={theme.color.onSurface} />
+    </Pressable>
+  );
+}
+
+const THEMES = [
+  { value: 'system', label: 'System default', icon: 'phone-portrait-outline' },
+  { value: 'light', label: 'Light', icon: 'sunny-outline' },
+  { value: 'dark', label: 'Dark', icon: 'moon-outline' },
+] as const;
+
+export function ThemePicker() {
+  useThemeMode();
+  const current = useThemeChoice();
+  return (
+    <View style={ui.card}>
+      <Text style={ui.cardTitle}>App theme</Text>
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+        {THEMES.map(o => {
+          const on = current === o.value;
+          return (
+            <Pressable
+              key={o.value} testID={`theme-${o.value}`} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => setThemeChoice(o.value)}
+              style={{ flex: 1, minHeight: 72, alignItems: 'center', justifyContent: 'center', gap: 6, padding: 6, borderRadius: 12, borderWidth: on ? 2 : 1, borderColor: on ? theme.color.brand : theme.color.border }}
+            >
+              <Ionicons name={o.icon} size={22} color={on ? theme.color.brand : theme.color.onSurfaceMuted} />
+              <Text style={{ fontSize: 12, fontWeight: '600', textAlign: 'center', color: on ? theme.color.brand : theme.color.onSurfaceMuted }}>{o.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={[ui.sub, { marginTop: 10 }]}>Only for this app on this device. Your shop page has its own theme in Store.</Text>
+    </View>
+  );
+}

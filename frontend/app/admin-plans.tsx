@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Modal, ScrollView, Switch } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, Modal, ScrollView, Switch } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -35,6 +36,7 @@ const EMPTY_FORM: PlanForm = {
  * here is the real price/limit the app enforces and shows -- not just a
  * label next to a store price. */
 export default function AdminPlans() {
+  useThemeMode();
   const router = useRouter();
   const [plans, setPlans] = useState<Record<string, any>>({});
   const [loading, setLoading] = useState(true);
@@ -239,7 +241,7 @@ export default function AdminPlans() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -252,4 +254,4 @@ const styles = StyleSheet.create({
   extraRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   extraLabel: { fontSize: 13, color: theme.color.onSurface },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
-});
+}));

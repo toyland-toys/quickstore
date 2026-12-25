@@ -3,7 +3,7 @@ import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-n
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { Chips, Screen, ui, when } from '@/src/components/ui';
@@ -21,6 +21,7 @@ const CAN: Record<Role, string> = {
 };
 
 export default function TeamAccess() {
+  useThemeMode();
   const [members, setMembers] = useState<any[] | null>(null);
   const [name, setName] = useState('');
   const [role, setRole] = useState<Role>('staff');
@@ -79,7 +80,7 @@ export default function TeamAccess() {
             <Text style={{ color: theme.color.error, fontWeight: '700', fontSize: 12, marginBottom: 12 }}>{`Expires in ${secondsLeft} seconds`}</Text>
             <View style={{ gap: 8 }}>
               <Pressable testID="team-copy-btn" style={ui.btn} onPress={() => { Clipboard.setStringAsync(link); notify('Copied', 'Invite link copied to clipboard.'); }}><Ionicons name="copy-outline" size={18} color={theme.color.brand} /><Text style={ui.btnText}>Copy link</Text></Pressable>
-              <Pressable testID="team-whatsapp-btn" style={ui.btn} onPress={() => Linking.openURL(`https://wa.me/?text=${encodeURIComponent(link)}`).catch(() => {})}><Ionicons name="logo-whatsapp" size={18} color="#12703C" /><Text style={ui.btnText}>Share via WhatsApp</Text></Pressable>
+              <Pressable testID="team-whatsapp-btn" style={ui.btn} onPress={() => Linking.openURL(`https://wa.me/?text=${encodeURIComponent(link)}`).catch(() => {})}><Ionicons name="logo-whatsapp" size={18} color={theme.color.whatsapp.fg} /><Text style={ui.btnText}>Share via WhatsApp</Text></Pressable>
               <Pressable testID="team-email-btn" style={ui.btn} onPress={() => Linking.openURL(`mailto:?subject=${encodeURIComponent('NowSell account access')}&body=${encodeURIComponent(link)}`).catch(() => {})}><Ionicons name="mail-outline" size={18} color={theme.color.brand} /><Text style={ui.btnText}>Share via email</Text></Pressable>
               <PrimaryButton variant="ghost" title="Done" onPress={() => { setLink(null); setName(''); load(); }} />
             </View>

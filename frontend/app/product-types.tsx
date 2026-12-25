@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, ScrollView, ActivityIndicator, Switch } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator, Switch } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
@@ -12,6 +12,7 @@ import { notify } from '@/src/utils/alert';
 type Catalogue = Record<string, { name: string; variants: any[]; specs: any[] }>;
 
 export default function ProductTypes() {
+  useThemeMode();
   const router = useRouter();
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [enabled, setEnabled] = useState<string[]>([]);
@@ -87,7 +88,7 @@ export default function ProductTypes() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -95,4 +96,4 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: theme.color.border, marginBottom: 10 },
   cardTitle: { fontSize: 15, fontWeight: '700' },
   cardSub: { color: theme.color.onSurfaceMuted, fontSize: 11, marginTop: 2 },
-});
+}));

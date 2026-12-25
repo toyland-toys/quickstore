@@ -4,6 +4,7 @@ import { adminApi } from '@/src/api/admin';
 import { PagedList, Screen, SearchBar, ui, usePagedList, when } from '@/src/components/ui';
 import { English, Text } from '@/src/i18n';
 import { download } from '@/src/utils/download';
+import { useThemeMode } from '@/src/theme';
 
 /** "Chrome on Windows" is enough to tell two people on one PIN apart. */
 function device(ua: string) {
@@ -13,6 +14,7 @@ function device(ua: string) {
 }
 
 export default function AdminActivity() {
+  useThemeMode();
   const [q, setQ] = useState('');
   const list = usePagedList(`/admin/activity?q=${encodeURIComponent(q.trim())}`, adminApi);
   return (

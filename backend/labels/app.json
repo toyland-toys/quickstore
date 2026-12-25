@@ -534,5 +534,8 @@
  "Could not load languages",
  "Could not change the language",
  "For the app and your shop",
- "Your shop page is updated."
+ "Your shop page is updated.",
+ "App theme",
+ "System default",
+ "Only for this app on this device. Your shop page has its own theme in Store."
 ]

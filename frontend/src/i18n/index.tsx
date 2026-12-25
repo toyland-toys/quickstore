@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useSyncExternalStore } from 'react';
-import { Text as RNText, TextProps } from 'react-native';
+import { TextProps } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/src/api/client';
+import { AppText } from '@/src/components/AppText';
 import hi from './hi.json';
 
 /**
@@ -135,5 +136,5 @@ export function Text({ raw, children, ...rest }: TextProps & { raw?: boolean }) 
     if (parts.every(p => typeof p === 'string' || typeof p === 'number')) shown = translate(parts.join(''));
     else shown = React.Children.map(children, c => (typeof c === 'string' ? translate(c) : c));
   }
-  return <RNText {...rest}>{shown}</RNText>;
+  return <AppText {...rest}>{shown}</AppText>;
 }

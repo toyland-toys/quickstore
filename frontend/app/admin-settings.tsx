@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator, ScrollView } from 'react-native';
+import { View, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator, ScrollView } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { setAdminPin } from '@/src/api/client';
@@ -11,6 +12,7 @@ import { adminApi, useAdmin } from '@/src/api/admin';
 import { notify } from '@/src/utils/alert';
 
 export default function AdminSettings() {
+  useThemeMode();
   const router = useRouter();
   const owner = useAdmin()?.role === 'owner';
   const [loading, setLoading] = useState(true);
@@ -178,7 +180,7 @@ export default function AdminSettings() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -187,4 +189,4 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 15, fontWeight: '700' },
   cardSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
   cardWarn: { color: theme.color.error, fontSize: 11, marginTop: 4 },
-});
+}));

@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -14,6 +14,7 @@ const KINDS = [{ value: 'percent', label: 'Percentage' }, { value: 'fixed', labe
 const EMPTY = { id: '', code: '', kind: 'percent' as 'percent' | 'fixed', value: '', min_order: '', max_uses: '', expires_on: '', active: true };
 
 export default function Discounts() {
+  useThemeMode();
   const [items, setItems] = useState<any[] | null>(null);
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [saving, setSaving] = useState(false);

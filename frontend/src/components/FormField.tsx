@@ -1,7 +1,7 @@
 import React from 'react';
-import { View, TextInput, StyleSheet, TextInputProps } from 'react-native';
+import { View, TextInput, TextInputProps } from 'react-native';
 import { Text, useT } from '@/src/i18n';
-import { theme } from '../theme';
+import { theme, themed, useThemeMode } from '../theme';
 
 type Props = TextInputProps & {
   label?: string;
@@ -10,6 +10,7 @@ type Props = TextInputProps & {
 };
 
 export function FormField({ label, error, style, testID, placeholder, ...rest }: Props) {
+  useThemeMode();
   const t = useT();
   return (
     <View style={{ marginBottom: 16 }}>
@@ -27,7 +28,7 @@ export function FormField({ label, error, style, testID, placeholder, ...rest }:
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   label: { fontSize: theme.font.sm, color: theme.color.onSurfaceMuted, marginBottom: 6, fontWeight: '600' },
   input: {
     height: 50,
@@ -40,4 +41,4 @@ const styles = StyleSheet.create({
     color: theme.color.onSurface,
   },
   error: { color: theme.color.error, fontSize: theme.font.sm, marginTop: 4 },
-});
+}));

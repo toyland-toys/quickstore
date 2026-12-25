@@ -1,13 +1,15 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Stack, useRouter, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 
 import { useIconFonts } from '@/src/hooks/use-icon-fonts';
 import { loadToken } from '@/src/api/client';
 import { loadLanguage } from '@/src/i18n';
+import { loadTheme, theme, useThemeMode } from '@/src/theme';
 
 // Keep the native splash visible from cold start until icon fonts register.
 // Required because @expo/vector-icons' componentDidMount fallback fires
@@ -16,12 +18,18 @@ import { loadLanguage } from '@/src/i18n';
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+  const mode = useThemeMode();
+  const [themed, setThemed] = useState(false);
   const [loaded, error] = useIconFonts();
   const router = useRouter();
   const pathname = usePathname();
 
+  // Nothing is drawn before the saved theme is known, so dark mode never opens with a white flash.
+  useEffect(() => { loadTheme().finally(() => setThemed(true)); }, []);
+  useEffect(() => { SystemUI.setBackgroundColorAsync(theme.color.surface).catch(() => {}); }, [mode]);
+
   useEffect(() => {
-    if (loaded || error) {
+    if (themed && (loaded || error)) {
       (async () => {
         const [t] = await Promise.all([loadToken(), loadLanguage()]);
         SplashScreen.hideAsync();
@@ -39,15 +47,15 @@ export default function RootLayout() {
         else router.replace('/pin-lock');
       })();
     }
-  }, [loaded, error]);
+  }, [loaded, error, themed]);
 
-  if (!loaded && !error) return null;
+  if (!themed || (!loaded && !error)) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <StatusBar style="dark" />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F9F9F8' } }} />
+        <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.color.surface } }} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
 
@@ -15,6 +15,7 @@ import { notify } from '@/src/utils/alert';
  * backend server.py's /admin/support-settings) -- this screen just reads
  * whatever is currently set. */
 export default function Support() {
+  useThemeMode();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [contact, setContact] = useState<{ whatsapp_number: string | null; email: string | null }>({
@@ -108,14 +109,14 @@ export default function Support() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
   helper: { color: theme.color.onSurfaceMuted, fontSize: 13, marginBottom: 20 },
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 16, borderRadius: 16, borderWidth: 1, borderColor: theme.color.border, marginBottom: 12 },
-  whatsappCard: { borderColor: '#25D36655' },
+  whatsappCard: { borderColor: theme.color.whatsapp.line },
   cardTitle: { fontSize: 15, fontWeight: '700' },
   cardSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
   empty: { textAlign: 'center', color: theme.color.onSurfaceMuted, marginTop: 20 },
-});
+}));

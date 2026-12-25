@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Modal, ScrollView, Switch } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, Modal, ScrollView, Switch } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -34,6 +35,7 @@ const EMPTY_FORM: CouponForm = {
  * own manual plan grants -- the admin can already set any plan/duration
  * directly there. */
 export default function AdminCoupons() {
+  useThemeMode();
   const router = useRouter();
   const [planKeys, setPlanKeys] = useState<string[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
@@ -242,7 +244,7 @@ export default function AdminCoupons() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -258,4 +260,4 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: theme.color.brand, borderColor: theme.color.brand },
   chipText: { fontSize: 12, fontWeight: '600', color: theme.color.onSurface },
   chipTextActive: { color: theme.color.onBrand },
-});
+}));

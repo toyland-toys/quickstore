@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
-import { STATUS_COLORS } from '@/src/theme';
+import { STATUS_COLORS, theme, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { Chips, PagedList, Screen, SearchBar, ui, usePagedList, when } from '@/src/components/ui';
 import { English, Text } from '@/src/i18n';
@@ -13,11 +13,13 @@ const VIEWS = [{ value: 'products', label: 'Products' }, { value: 'orders', labe
 type View_ = typeof VIEWS[number]['value'];
 
 function Pill({ text, color }: { text: string; color?: { bg: string; fg: string } }) {
-  return <View style={[ui.pill, { backgroundColor: color?.bg || '#EEE', marginTop: 6 }]}><Text style={[ui.pillText, { color: color?.fg || '#444' }]}>{text}</Text></View>;
+  useThemeMode();
+  return <View style={[ui.pill, { backgroundColor: (color || theme.color.grey).bg, marginTop: 6 }]}><Text style={[ui.pillText, { color: (color || theme.color.grey).fg }]}>{text}</Text></View>;
 }
 
 /** Read-only: support can see what a seller has without changing it. */
 export default function AdminSellerData() {
+  useThemeMode();
   const params = useLocalSearchParams<{ id: string; name?: string; view?: View_ }>();
   const [view, setView] = useState<View_>(params.view || 'products');
   const [q, setQ] = useState('');

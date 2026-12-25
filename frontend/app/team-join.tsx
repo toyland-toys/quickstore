@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, setToken } from '@/src/api/client';
 
 export default function TeamJoin() {
+  useThemeMode();
   const router = useRouter();
   const { token } = useLocalSearchParams<{ token?: string }>();
   const [status, setStatus] = useState<'working' | 'error'>('working');
@@ -53,9 +54,9 @@ export default function TeamJoin() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   text: { marginTop: 16, fontSize: 15, textAlign: 'center' },
   sub: { marginTop: 8, fontSize: 13, color: theme.color.onSurfaceMuted, textAlign: 'center' },
-});
+}));

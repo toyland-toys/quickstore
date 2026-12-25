@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, Image } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator, Image } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -17,6 +18,7 @@ import { notify, confirmAction } from '@/src/utils/alert';
  * saved, the backend never echoes the full value back, only whether one is
  * set and its last 4 characters. */
 export default function AdminPaymentSettings() {
+  useThemeMode();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -232,7 +234,7 @@ export default function AdminPaymentSettings() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -248,4 +250,4 @@ const styles = StyleSheet.create({
   removeLink: { color: theme.color.error, fontWeight: '600', fontSize: 12 },
   clearBtn: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.error },
   clearBtnText: { color: theme.color.error, fontWeight: '700', fontSize: 13 },
-});
+}));

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { apiUrl } from '@/src/config';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -13,6 +13,7 @@ import { notify } from '@/src/utils/alert';
 import { download } from '@/src/utils/download';
 
 export default function BulkUpload() {
+  useThemeMode();
   const router = useRouter();
   const [file, setFile] = useState<{ name: string; csv: string } | null>(null);
   const [check, setCheck] = useState<any>(null);

@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, ScrollView, ActivityIndicator, Linking, Image } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator, Linking, Image } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -18,6 +18,7 @@ import { notify } from '@/src/utils/alert';
  * reference here; an admin approves it from the dashboard (see
  * app/admin-payments.tsx), which is what actually grants the plan. */
 export default function PayUpi() {
+  useThemeMode();
   const router = useRouter();
   const { plan, coupon: couponParam } = useLocalSearchParams<{ plan: string; coupon?: string }>();
   const [details, setDetails] = useState<any>(null);
@@ -192,7 +193,7 @@ export default function PayUpi() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -213,4 +214,4 @@ const styles = StyleSheet.create({
   pendingCard: { alignItems: 'center', padding: 24, gap: 10 },
   pendingTitle: { fontSize: 17, fontWeight: '700' },
   pendingText: { color: theme.color.onSurfaceMuted, fontSize: 13, textAlign: 'center', marginBottom: 10 },
-});
+}));

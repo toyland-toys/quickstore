@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
 import { FormField } from '@/src/components/FormField';
@@ -27,6 +27,7 @@ const EXTRA_LABEL: Record<string, string> = {
 };
 
 export default function PlansBilling() {
+  useThemeMode();
   const router = useRouter();
   const [plans, setPlans] = useState<Record<string, Plan> | null>(null);
   const [current, setCurrent] = useState<any>(null);
@@ -252,11 +253,11 @@ export default function PlansBilling() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
-  devBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FBEFD0', borderRadius: 12, padding: 10, marginHorizontal: 16, marginBottom: 12, borderWidth: 1, borderColor: '#EBD9A6' },
+  devBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: theme.color.amber.bg, borderRadius: 12, padding: 10, marginHorizontal: 16, marginBottom: 12, borderWidth: 1, borderColor: theme.color.amber.line },
   devBannerText: { flex: 1, fontSize: 11, color: theme.color.warning, fontWeight: '600' },
   currentCard: { marginHorizontal: 16, backgroundColor: theme.color.brandTertiary, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: theme.color.border },
   currentLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
@@ -280,4 +281,4 @@ const styles = StyleSheet.create({
   altPayLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
   altPayBtn: { flex: 1, backgroundColor: theme.color.brand, borderRadius: 10, minHeight: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   altPayBtnText: { color: theme.color.onBrand, fontWeight: '700', fontSize: 13, textAlign: 'center' },
-});
+}));

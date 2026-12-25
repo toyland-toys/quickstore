@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -17,10 +17,10 @@ const STATUS_LABEL: Record<string, string> = {
   removed: 'Removed',
 };
 const STATUS_COLOR: Record<string, string> = {
-  pending: theme.color.warning,
-  active: theme.color.success,
-  rejected: theme.color.error,
-  removed: theme.color.onSurfaceMuted,
+  get pending() { return theme.color.warning; },
+  get active() { return theme.color.success; },
+  get rejected() { return theme.color.error; },
+  get removed() { return theme.color.onSurfaceMuted; },
 };
 
 /** Enterprise-only: lets a seller ask to map their own domain (e.g.
@@ -28,6 +28,7 @@ const STATUS_COLOR: Record<string, string> = {
  * automation here -- an admin does the actual mapping (see
  * app/admin-domains.tsx) and marks this request Active once it's live. */
 export default function CustomDomain() {
+  useThemeMode();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [entitled, setEntitled] = useState(true);
@@ -158,7 +159,7 @@ export default function CustomDomain() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -173,4 +174,4 @@ const styles = StyleSheet.create({
   cancelLink: { color: theme.color.error, fontWeight: '600', fontSize: 12 },
   sectionTitle: { fontSize: 14, fontWeight: '700', marginBottom: 6, marginTop: 8 },
   helper: { color: theme.color.onSurfaceMuted, fontSize: 12, marginBottom: 14 },
-});
+}));

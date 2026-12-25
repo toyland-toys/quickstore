@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, ScrollView, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, ScrollView, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, clearToken } from '@/src/api/client';
@@ -13,6 +13,7 @@ import { notify, confirmAction } from '@/src/utils/alert';
 import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 
 export default function BasicDetails() {
+  useThemeMode();
   const router = useRouter();
   const [mobileNumber, setMobileNumber] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -168,7 +169,7 @@ export default function BasicDetails() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -177,4 +178,4 @@ const styles = StyleSheet.create({
   logoPicker: { width: 88, height: 88, borderRadius: 16, backgroundColor: theme.color.brandTertiary, alignItems: 'center', justifyContent: 'center', marginBottom: 18, overflow: 'hidden' },
   dangerLabel: { fontSize: 13, fontWeight: '700', color: theme.color.error, marginBottom: 10 },
   deleteText: { color: theme.color.error, fontSize: 12, fontWeight: '700', marginTop: 14, textAlign: 'center' },
-});
+}));

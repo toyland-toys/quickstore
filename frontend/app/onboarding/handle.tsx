@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
 import { publicShopOriginDisplay } from '@/src/config';
 
 export default function HandleScreen() {
+  useThemeMode();
   const router = useRouter();
   const [handle, setHandle] = useState('');
   const [checking, setChecking] = useState(false);
@@ -82,7 +83,7 @@ export default function HandleScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   body: { flex: 1, paddingHorizontal: 20, paddingTop: 32 },
   title: { fontSize: 26, fontWeight: '700', color: theme.color.onSurface },
@@ -91,4 +92,4 @@ const styles = StyleSheet.create({
   urlPrefix: { color: theme.color.onSurfaceMuted, fontSize: 14 },
   urlHandle: { color: theme.color.brand, fontSize: 15, fontWeight: '700' },
   footer: { padding: 20 },
-});
+}));

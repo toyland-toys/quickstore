@@ -1,11 +1,11 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, StyleSheet, Pressable, FlatList, TextInput, ActivityIndicator, Modal } from 'react-native';
+import { View, Pressable, FlatList, TextInput, ActivityIndicator, Modal } from 'react-native';
 import { Text, useT } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { theme, STATUS_COLORS, STATUS_OPTIONS } from '@/src/theme';
+import { theme, STATUS_COLORS, STATUS_OPTIONS, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -17,6 +17,7 @@ const PAGE_SIZE = 30;
 const STOCK_STATUSES = ['Available', 'Limited stock', 'Out of stock'];
 
 export default function Catalog() {
+  useThemeMode();
   const router = useRouter();
   const role = useRole();
   const t = useT();
@@ -168,7 +169,7 @@ export default function Catalog() {
           onEndReached={loadMore}
           ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 16 }} /> : null}
           renderItem={({ item }) => {
-            const col = STATUS_COLORS[item.status] || { bg: '#EEE', fg: '#444' };
+            const col = STATUS_COLORS[item.status] || theme.color.grey;
             return (
               <Pressable testID={`product-row-${item.id}`} onPress={() => (role === 'staff' ? setStockFor({ ...item, draft: item.stock_qty == null ? '' : String(item.stock_qty) }) : router.push(`/product/${item.id}`))} style={styles.row}>
                 {item.image_urls?.[0] ? (
@@ -257,7 +258,7 @@ export default function Catalog() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { paddingHorizontal: 20, paddingTop: 8 },
   title: { fontSize: 28, fontWeight: '700' },
@@ -285,4 +286,4 @@ const styles = StyleSheet.create({
   sheetChipText: { fontSize: 12, fontWeight: '600', color: theme.color.onSurface },
   clearBtn: { paddingHorizontal: 18, borderRadius: theme.radius.md, borderWidth: 1, borderColor: theme.color.border, alignItems: 'center', justifyContent: 'center' },
   clearBtnText: { color: theme.color.onSurfaceMuted, fontWeight: '600' },
-});
+}));

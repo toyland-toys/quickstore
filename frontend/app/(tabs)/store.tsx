@@ -1,12 +1,12 @@
 import React, { useCallback, useState } from 'react';
-import { View, StyleSheet, ScrollView, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, ScrollView, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
-import { theme, BRAND_COLORS } from '@/src/theme';
+import { theme, BRAND_COLORS, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
@@ -15,6 +15,7 @@ import { notify } from '@/src/utils/alert';
 import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 
 export default function StoreSettings() {
+  useThemeMode();
   const router = useRouter();
   const [me, setMe] = useState<any>(null);
   // Branding / theme
@@ -197,7 +198,7 @@ export default function StoreSettings() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   title: { fontSize: 28, fontWeight: '700', marginBottom: 16 },
   linkBox: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 14, marginBottom: 10 },
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
   helper: { fontSize: 12, color: theme.color.onSurfaceMuted, marginBottom: 12 },
   label: { fontSize: 12, color: theme.color.onSurfaceMuted, fontWeight: '600', marginBottom: 8, marginTop: 4 },
   colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 16 },
-  colorDot: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: 'transparent' },
+  colorDot: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, borderColor: theme.color.border },
   colorActive: { borderColor: theme.color.onSurface },
   themeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: theme.color.border, backgroundColor: theme.color.surfaceSecondary },
   themeChipActive: { backgroundColor: theme.color.brand, borderColor: theme.color.brand },
@@ -214,4 +215,4 @@ const styles = StyleSheet.create({
   toggleCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: theme.color.border, marginBottom: 10 },
   toggleTitle: { fontSize: 14, fontWeight: '700' },
   toggleSub: { color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 },
-});
+}));

@@ -1,9 +1,10 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Linking } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, Linking } from 'react-native';
+import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { SearchBar, ui } from '@/src/components/ui';
 import { English } from '@/src/i18n';
@@ -31,6 +32,7 @@ function timeAgo(iso?: string) {
  * automatically by the webhook -- so this screen only ever shows UPI
  * requests. */
 export default function AdminPayments() {
+  useThemeMode();
   const router = useRouter();
   const [filter, setFilter] = useState<StatusFilter>('pending');
   const [q, setQ] = useState('');
@@ -192,7 +194,7 @@ export default function AdminPayments() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 12 },
   title: { fontSize: 17, fontWeight: '700' },
@@ -216,6 +218,6 @@ const styles = StyleSheet.create({
   rejectBtnText: { color: theme.color.error, fontWeight: '700', fontSize: 13 },
   statusPill: { alignSelf: 'flex-start', marginTop: 10, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   statusApproved: { backgroundColor: theme.color.brandTertiary },
-  statusRejected: { backgroundColor: '#F4D9D6' },
+  statusRejected: { backgroundColor: theme.color.red.bg },
   statusPillText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
-});
+}));

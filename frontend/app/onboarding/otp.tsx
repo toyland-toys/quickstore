@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, KeyboardAvoidingView, Platform } from 'react-native';
 import { Text } from '@/src/i18n';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { theme } from '@/src/theme';
+import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, setToken } from '@/src/api/client';
 
 export default function OtpScreen() {
+  useThemeMode();
   const router = useRouter();
   const { mobile, devCode } = useLocalSearchParams<{ mobile: string; devCode?: string }>();
   const [code, setCode] = useState('');
@@ -70,12 +71,12 @@ export default function OtpScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   body: { flex: 1, paddingHorizontal: 20, paddingTop: 32 },
   title: { fontSize: 26, fontWeight: '700', color: theme.color.onSurface },
   subtitle: { fontSize: 14, color: theme.color.onSurfaceMuted, marginTop: 4 },
-  devChip: { marginTop: 16, alignSelf: 'flex-start', backgroundColor: '#FBEFD0', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
-  devChipText: { color: '#B27C12', fontWeight: '600', fontSize: 12 },
+  devChip: { marginTop: 16, alignSelf: 'flex-start', backgroundColor: theme.color.amber.bg, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
+  devChipText: { color: theme.color.amber.fg, fontWeight: '600', fontSize: 12 },
   footer: { padding: 20 },
-});
+}));

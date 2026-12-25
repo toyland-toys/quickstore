@@ -4,7 +4,7 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
-import { theme } from '@/src/theme';
+import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -17,6 +17,7 @@ import { confirmAction, notify } from '@/src/utils/alert';
 const open = (url: string) => { Linking.openURL(url).catch(() => notify('Could not open that')); };
 
 export default function OrderDetail() {
+  useThemeMode();
   const { id } = useLocalSearchParams<{ id: string }>();
   const shop = useSession()?.shop;
   const [order, setOrder] = useState<any>(null);
@@ -103,8 +104,8 @@ export default function OrderDetail() {
             <Pressable testID="order-call" style={[ui.btn, { flex: 1 }]} onPress={() => open(`tel:${order.buyer_mobile}`)}>
               <Ionicons name="call" size={17} color={theme.color.brand} /><Text style={ui.btnText}>Call</Text>
             </Pressable>
-            <Pressable testID="order-whatsapp" style={[ui.btn, { flex: 1, backgroundColor: '#E0F4E6' }]} onPress={tell}>
-              <Ionicons name="logo-whatsapp" size={17} color="#12703C" /><Text style={[ui.btnText, { color: '#12703C' }]}>Send update</Text>
+            <Pressable testID="order-whatsapp" style={[ui.btn, { flex: 1, backgroundColor: theme.color.whatsapp.bg }]} onPress={tell}>
+              <Ionicons name="logo-whatsapp" size={17} color={theme.color.whatsapp.fg} /><Text style={[ui.btnText, { color: theme.color.whatsapp.fg }]}>Send update</Text>
             </Pressable>
           </View>
         </View>
