@@ -408,8 +408,8 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
   </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
-<script>
+<script nonce="{{ csp_nonce }}" src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+<script nonce="{{ csp_nonce }}">
 const HANDLE = document.body.dataset.handle;
 const SHOP_TITLE = {{ (shop.title or seller.handle)|tojson }};
 const WHATSAPP = {{ (shop.whatsapp_number or '')|tojson }};
@@ -421,6 +421,9 @@ const BUYER_KEY = "qs_buyer_" + HANDLE;
 const PRODS_BY_ID = {};
 PRODUCTS.forEach(p => { PRODS_BY_ID[p.id] = p; });
 const INITIAL_PRODUCT_ID = {{ (shared_product.id if shared_product else none)|tojson }};
+
+// Anything typed by a seller or buyer must go through this before innerHTML.
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
 // ----- Share -----
 function catalogShareUrl(){ return window.location.origin + '/api/shop/' + HANDLE; }
@@ -522,8 +525,8 @@ function renderCart(){
     foot.style.display = 'block';
     body.innerHTML = items.map(it =>
       '<div class="row">'
-      + (it.img ? '<img src="'+it.img+'" alt="">' : '<div class="ph2"></div>')
-      + '<div class="info"><b>'+it.title+'</b><span>₹'+it.price.toLocaleString()+' × '+it.qty+'</span></div>'
+      + (it.img ? '<img src="'+esc(it.img)+'" alt="">' : '<div class="ph2"></div>')
+      + '<div class="info"><b>'+esc(it.title)+'</b><span>₹'+it.price.toLocaleString()+' × '+it.qty+'</span></div>'
       + '<div class="qty"><button data-act="dec" data-id="'+it.id+'" type="button">−</button><span class="n">'+it.qty+'</span><button data-act="inc" data-id="'+it.id+'" type="button">+</button></div>'
       + '</div>'
     ).join('');
@@ -629,9 +632,9 @@ function openPdp(id){
   const dots = document.getElementById('carousel-dots');
   const strip = document.getElementById('thumb-strip');
   const imgs = p.image_urls && p.image_urls.length ? p.image_urls : [''];
-  track.innerHTML = imgs.map(u => '<div class="carousel-slide">'+(u?'<img src="'+u+'" alt="" draggable="false">':'<div style="background:var(--soft);width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--mute)">No image</div>')+'</div>').join('');
+  track.innerHTML = imgs.map(u => '<div class="carousel-slide">'+(u?'<img src="'+esc(u)+'" alt="" draggable="false">':'<div style="background:var(--soft);width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--mute)">No image</div>')+'</div>').join('');
   dots.innerHTML = imgs.map((_,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button" aria-label="Go to image '+(i+1)+'"></button>').join('');
-  strip.innerHTML = imgs.length > 1 ? imgs.map((u,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button">'+(u?'<img src="'+u+'" alt="">':'')+'</button>').join('') : '';
+  strip.innerHTML = imgs.length > 1 ? imgs.map((u,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button">'+(u?'<img src="'+esc(u)+'" alt="">':'')+'</button>').join('') : '';
   strip.style.display = imgs.length > 1 ? '' : 'none';
   const prevBtn = document.getElementById('car-prev');
   const nextBtn = document.getElementById('car-next');
@@ -689,7 +692,7 @@ document.getElementById('submit-order').addEventListener('click', async ()=>{
     if(!r.ok){ const e = await r.json().catch(()=>({detail:'Failed'})); throw new Error(e.detail||'Order failed'); }
     saveBuyer({name, mobile});
     saveCart({}); renderAddSlots(); renderCart();
-    document.getElementById('dbody').innerHTML = '<div class="empty"><div style="font-size:48px">✅</div><b style="color:var(--ink)">Order placed!</b><br>The seller will contact you on '+mobile+' to confirm.</div>';
+    document.getElementById('dbody').innerHTML = '<div class="empty"><div style="font-size:48px">✅</div><b style="color:var(--ink)">Order placed!</b><br>The seller will contact you on '+esc(mobile)+' to confirm.</div>';
     document.body.classList.remove('checkout');
     document.getElementById('d-title').textContent='Thank you';
     document.getElementById('foot').style.display='none';

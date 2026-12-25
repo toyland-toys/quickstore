@@ -6,6 +6,7 @@ from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import asyncio
 import base64
+import html
 import json
 import re
 import secrets
@@ -79,6 +80,19 @@ def build_public_url(key: str) -> str:
 # Legacy rows may hold one of these, with or without a presigned query string.
 _DIRECT_URL_RE = re.compile(r"^https?://[^/]+/(?:[^/]+/)*?(sellers/[^?]+)")
 
+# Shops share an origin with the seller app and the admin panel, so anything a
+# seller types that lands in a URL or a stylesheet must be unable to run script.
+_SAFE_URL_RE = re.compile(r"""^(?:https?://|/api/images\?key=)[^\s"'<>`\\]+$""", re.IGNORECASE)
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+_SHOP_IMAGE_FIELDS = ("logo_url", "banner_url", "header_image_url")
+_SHOP_LINK_FIELDS = ("maps_url", "facebook_url", "instagram_url", "youtube_url", "twitter_url")
+
+def _safe_url(value: Any) -> str:
+    return value if isinstance(value, str) and _SAFE_URL_RE.match(value) else ""
+
+def _safe_image_url(value: Any) -> str:
+    return _safe_url(_proxy_url_for(value))
+
 def _proxy_url_for(value: str) -> str:
     """Normalise any stored image value to the stable proxy URL.
 
@@ -101,7 +115,7 @@ def _proxy_url_for(value: str) -> str:
     return value
 
 def normalize_image_urls(urls: List[str]) -> List[str]:
-    return [_proxy_url_for(u) for u in urls if u]
+    return [safe for safe in (_safe_image_url(u) for u in urls) if safe]
 
 def compute_jewellery_price(product: Dict[str, Any], metal_rates: Dict[str, Any]) -> float:
     """Gold/silver jewellery is priced off the seller's current per-gram rate,
@@ -117,7 +131,7 @@ def compute_jewellery_price(product: Dict[str, Any], metal_rates: Dict[str, Any]
 
 def sign_product(p: Dict[str, Any], metal_rates: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     if isinstance(p, dict) and isinstance(p.get("image_urls"), list):
-        p["image_urls"] = [_proxy_url_for(u) for u in p["image_urls"]]
+        p["image_urls"] = normalize_image_urls(p["image_urls"])
     if isinstance(p, dict) and p.get("product_type") == "jewellery":
         p["price"] = compute_jewellery_price(p, metal_rates or {})
     if isinstance(p, dict):
@@ -130,20 +144,38 @@ def sign_order(o: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(o, dict) and isinstance(o.get("items"), list):
         for it in o["items"]:
             if isinstance(it, dict) and it.get("image_url"):
-                it["image_url"] = _proxy_url_for(it["image_url"])
+                it["image_url"] = _safe_image_url(it["image_url"])
     return o
 
 def sign_shop(shop: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(shop, dict):
-        if shop.get("logo_url"):
-            shop["logo_url"] = _proxy_url_for(shop["logo_url"])
-        if shop.get("banner_url"):
-            shop["banner_url"] = _proxy_url_for(shop["banner_url"])
-        if shop.get("header_image_url"):
-            shop["header_image_url"] = _proxy_url_for(shop["header_image_url"])
+        for field in _SHOP_IMAGE_FIELDS:
+            if shop.get(field):
+                shop[field] = _safe_image_url(shop[field]) or None
+        for field in _SHOP_LINK_FIELDS:
+            if shop.get(field):
+                shop[field] = _safe_url(shop[field]) or None
+        if shop.get("bg_color") and not _HEX_COLOR_RE.match(shop["bg_color"]):
+            shop["bg_color"] = None
     return shop
 
-# ---------- Helpers ----------
+def _clean_shop_update(update: Dict[str, Any]) -> Dict[str, Any]:
+    for field in _SHOP_LINK_FIELDS:
+        value = (update.get(field) or "").strip()
+        if not value:
+            continue
+        if not re.match(r"^[a-z][a-z0-9+.-]*:", value, re.IGNORECASE):
+            value = f"https://{value}"
+        if not _safe_url(value):
+            raise HTTPException(400, f"{field.replace('_url', '').title()} link must be a web address starting with https://")
+        update[field] = value
+    for field in _SHOP_IMAGE_FIELDS:
+        if update.get(field) and not _safe_image_url(update[field]):
+            raise HTTPException(400, "That image link isn't valid. Upload the image again.")
+    if update.get("bg_color") and not _HEX_COLOR_RE.match(update["bg_color"]):
+        raise HTTPException(400, "Brand color must be a hex color such as #C25B4E")
+    return update
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -300,8 +332,8 @@ class GroupUpdate(BaseModel):
 class ProductIn(BaseModel):
     title: str
     description: Optional[str] = ""
-    price: float = 0
-    min_quantity: int = 1
+    price: float = Field(0, ge=0, allow_inf_nan=False)
+    min_quantity: int = Field(1, ge=1)
     status: str = "Available"  # Available, Limited stock, Will be available shortly, Out of stock
     group_id: Optional[str] = None
     image_urls: List[str] = []
@@ -313,10 +345,10 @@ class ProductIn(BaseModel):
     # normally via `price` above.
     product_type: str = "default"
     metal_type: Optional[str] = None  # 'gold' or 'silver', jewellery only
-    gross_weight: Optional[float] = None  # grams, informational only (includes stones)
-    net_weight: Optional[float] = None    # grams, drives the metal cost
-    making_charges: Optional[float] = None
-    stone_charges: Optional[float] = None
+    gross_weight: Optional[float] = Field(None, ge=0, allow_inf_nan=False)  # grams, informational only (includes stones)
+    net_weight: Optional[float] = Field(None, ge=0, allow_inf_nan=False)    # grams, drives the metal cost
+    making_charges: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    stone_charges: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     # Category-specific descriptive fields (size, color, fabric, warranty, ...)
     # -- see product_types.py for what's valid per category. Anything not
     # recognised for this product's category is silently dropped on save.
@@ -706,7 +738,7 @@ async def cancel_domain_request(request_id: str, user=Depends(current_user)):
 @api.put("/me/shop")
 async def update_shop(body: ShopCustomization, user=Depends(current_user)):
     shop = user.get("shop", {})
-    update = body.dict(exclude_unset=True)
+    update = _clean_shop_update(body.dict(exclude_unset=True))
     shop.update(update)
     await db.users.update_one({"id": user["id"]}, {"$set": {"shop": shop}})
     return {"ok": True, "shop": sign_shop(dict(shop))}
@@ -946,6 +978,10 @@ async def delete_product(pid: str, user=Depends(current_user)):
     return {"ok": True}
 
 # ---------- Uploads (presigned PUT, backend-agnostic) ----------
+_IMAGE_TYPES = {
+    "image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/avif", "image/heic", "image/heif",
+}
+
 @api.post("/uploads/presign")
 async def presign_upload(body: PresignReq, user=Depends(current_user)):
     """Hand the client a URL it can PUT the image bytes to.
@@ -954,6 +990,8 @@ async def presign_upload(body: PresignReq, user=Depends(current_user)):
     bytes never pass through this server. With the local backend it points back
     at PUT /api/uploads/direct below. Either way the client code is the same.
     """
+    if body.content_type.lower() not in _IMAGE_TYPES:
+        raise HTTPException(400, "Only image uploads are supported")
     safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", body.filename)[:80]
     key = f"sellers/{user['id']}/{gen_id()}-{safe_name}"
     try:
@@ -1043,8 +1081,15 @@ async def images_proxy(key: str):
         raise HTTPException(502, "Image backend unavailable")
 
     media_type = media_type or "image/jpeg"
+    # Never serve an upload as HTML or SVG: opened directly, it would run script
+    # on this origin. Browsers still render octet-stream inside an <img>.
+    if media_type.split(";")[0].strip().lower() not in _IMAGE_TYPES:
+        media_type = "application/octet-stream"
 
-    cache_headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+    cache_headers = {
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+    }
 
     # Transcode HEIC/HEIF to JPEG so all browsers (Chrome/FF/Edge/Android) can render.
     needs_transcode = _HEIC_OK and (
@@ -1219,11 +1264,22 @@ async def _load_storefront(handle: str):
     products = [sign_product(p, user.get("metal_rates")) for p in products]
     return user, shop, (groups, products)
 
+def _render_storefront(context: Dict[str, Any]):
+    """Only scripts carrying this response's nonce may run, so markup that slips
+    past escaping still can't execute."""
+    nonce = secrets.token_urlsafe(16)
+    response = templates.TemplateResponse("storefront.html", {**context, "csp_nonce": nonce})
+    response.headers["Content-Security-Policy"] = (
+        f"script-src 'nonce-{nonce}'; object-src 'none'; base-uri 'none'"
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
 @api.get("/shop/{handle}", response_class=HTMLResponse)
 async def shop_html(handle: str, request: Request):
     user, shop, rest = await _load_storefront(handle)
     if not user:
-        return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
+        return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{html.escape(handle)}</p>", status_code=404)
     if not rest:
         return HTMLResponse(
             "<h1>This store is temporarily unavailable</h1>"
@@ -1231,7 +1287,7 @@ async def shop_html(handle: str, request: Request):
             status_code=503,
         )
     groups, products = rest
-    return templates.TemplateResponse("storefront.html", {
+    return _render_storefront({
         "request": request,
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
         "shop": shop,
@@ -1259,7 +1315,7 @@ async def shop_product_share(handle: str, slug_and_id: str, request: Request):
         return HTMLResponse("<h1>Product not found</h1>", status_code=404)
     user, shop, rest = await _load_storefront(handle)
     if not user:
-        return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{handle}</p>", status_code=404)
+        return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{html.escape(handle)}</p>", status_code=404)
     if not rest:
         return HTMLResponse(
             "<h1>This store is temporarily unavailable</h1>"
@@ -1276,7 +1332,7 @@ async def shop_product_share(handle: str, slug_and_id: str, request: Request):
     canonical_url = str(request.base_url).rstrip("/") + "/api" + product_share_path(handle, shared_product)
     og_image = _absolute_url(request, (shared_product.get("image_urls") or [None])[0]) \
         or _absolute_url(request, shop.get("banner_url") or shop.get("logo_url"))
-    return templates.TemplateResponse("storefront.html", {
+    return _render_storefront({
         "request": request,
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
         "shop": shop,
@@ -1311,6 +1367,8 @@ async def storefront(handle: str):
         "products": [sign_product(p, user.get("metal_rates")) for p in products],
     }
 
+MAX_ORDER_QUANTITY = 100_000
+
 @api.post("/storefront/{handle}/orders")
 async def create_buyer_order(handle: str, body: OrderCreate):
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0})
@@ -1318,29 +1376,50 @@ async def create_buyer_order(handle: str, body: OrderCreate):
         raise HTTPException(404, "Store not found")
     if not _storefront_open(user):
         raise HTTPException(503, "This store is temporarily unavailable")
+    buyer_name, buyer_mobile, buyer_address = (
+        body.buyer_name.strip(), body.buyer_mobile.strip(), body.buyer_address.strip()
+    )
+    if not buyer_name or not buyer_address:
+        raise HTTPException(400, "Please enter your name and delivery address")
+    if len(buyer_name) > 120 or len(buyer_address) > 1000:
+        raise HTTPException(400, "Your name or address is too long")
+    if not re.match(r"^\+?\d{7,15}$", re.sub(r"[\s().-]", "", buyer_mobile)):
+        raise HTTPException(400, "Please enter a valid mobile number")
+    quantities: Dict[str, int] = {}
+    for it in body.items:
+        if it.quantity < 1:
+            raise HTTPException(400, "Quantity must be at least 1")
+        quantities[it.product_id] = quantities.get(it.product_id, 0) + it.quantity
+    if not quantities:
+        raise HTTPException(400, "Your cart is empty")
     items_out = []
     total = 0.0
-    for it in body.items:
-        p = await db.products.find_one({"id": it.product_id, "seller_id": user["id"]}, {"_id": 0})
+    for product_id, quantity in quantities.items():
+        p = await db.products.find_one({"id": product_id, "seller_id": user["id"]}, {"_id": 0})
         if not p:
-            continue
+            raise HTTPException(400, "An item in your cart is no longer sold. Refresh the page and try again.")
+        if p.get("status") == "Out of stock":
+            raise HTTPException(400, f"{p['title']} is out of stock")
+        minimum = max(1, p.get("min_quantity") or 1)
+        if quantity < minimum:
+            raise HTTPException(400, f"The minimum order for {p['title']} is {minimum}")
+        if quantity > MAX_ORDER_QUANTITY:
+            raise HTTPException(400, f"Contact the seller to order more than {MAX_ORDER_QUANTITY} of {p['title']}")
         p = sign_product(p, user.get("metal_rates"))
         items_out.append({
             "product_id": p["id"],
             "title": p["title"],
-            "quantity": it.quantity,
+            "quantity": quantity,
             "price_at_purchase": p["price"],
             "image_url": (p.get("image_urls") or [None])[0],
         })
-        total += p["price"] * it.quantity
-    if not items_out:
-        raise HTTPException(400, "No valid items")
+        total += p["price"] * quantity
     order = {
         "id": gen_id(),
         "seller_id": user["id"],
-        "buyer_name": body.buyer_name,
-        "buyer_mobile": body.buyer_mobile,
-        "buyer_address": body.buyer_address,
+        "buyer_name": buyer_name,
+        "buyer_mobile": buyer_mobile,
+        "buyer_address": buyer_address,
         "items": items_out,
         "total": total,
         "status": "Pending",
@@ -1944,6 +2023,51 @@ async def _apply_subscription(user_id: str, *, plan: str, source: str, store_ref
     }
     await db.users.update_one({"id": user_id}, {"$set": {"subscription": sub}})
 
+async def _grant_paid_year(user_id: str, *, plan: str, source: str, payment_ref: str) -> bool:
+    """Apply one year of a paid plan for one payment, exactly once.
+
+    Renewing the plan a seller is already on adds the year to the time they have
+    left; switching plans starts a new year today. Returns False if this payment
+    was already applied. The payment is recorded in the same write as the plan,
+    so a retry can neither double-apply it nor lose it.
+    """
+    for _ in range(5):
+        user = await db.users.find_one({"id": user_id}, {"_id": 0, "subscription": 1, "applied_payments": 1})
+        if not user:
+            raise HTTPException(404, "Seller not found")
+        sub = user.get("subscription") or {}
+        if payment_ref in (user.get("applied_payments") or []) or sub.get("store_ref") == payment_ref:
+            return False
+        now = datetime.now(timezone.utc)
+        start = now
+        renewing = sub.get("plan") == plan and sub.get("status") in (entitlement.ACTIVE, entitlement.GRACE_PERIOD)
+        if renewing and sub.get("period_end"):
+            start = max(now, datetime.fromisoformat(sub["period_end"]))
+        open_ended = renewing and not sub.get("period_end")
+        res = await db.users.update_one(
+            {
+                "id": user_id,
+                "applied_payments": {"$ne": payment_ref},
+                "subscription.updated_at": sub.get("updated_at"),
+            },
+            {
+                "$set": {"subscription": {
+                    "plan": plan,
+                    "status": entitlement.ACTIVE,
+                    "period_end": None if open_ended else (start + timedelta(days=365)).isoformat(),
+                    "source": source,
+                    "product_id": f"{source}_{plan}",
+                    "store_ref": payment_ref,
+                    "auto_renew": False,
+                    "updated_at": now_iso(),
+                }},
+                "$push": {"applied_payments": payment_ref},
+            },
+        )
+        if res.matched_count:
+            return True
+    raise HTTPException(409, "This account is being updated. Try again.")
+
 async def _status_for(user: Dict[str, Any]) -> Dict[str, Any]:
     """entitlement.compute_status(), using the seller's plan as the admin's
     dashboard currently has it configured (price, product limit, extras) --
@@ -2228,6 +2352,14 @@ class AdminCouponIn(BaseModel):
     expires_at: Optional[str] = None  # ISO datetime; None = never
     active: bool = True
 
+def _check_coupon_discount(body: AdminCouponIn) -> None:
+    if body.discount_type not in ("percent", "fixed_inr", "fixed_usd"):
+        raise HTTPException(400, "discount_type must be one of: percent, fixed_inr, fixed_usd")
+    if body.discount_type == "percent" and not (0 < body.discount_value <= 100):
+        raise HTTPException(400, "A percent discount must be between 0 and 100")
+    if body.discount_value <= 0:
+        raise HTTPException(400, "discount_value must be positive")
+
 def _normalize_coupon_code(code: str) -> str:
     return code.strip().upper()
 
@@ -2240,12 +2372,7 @@ async def admin_create_coupon(code: str, body: AdminCouponIn, s: Dict[str, Any] 
     code = _normalize_coupon_code(code)
     if not re.fullmatch(r"[A-Z0-9_-]{3,30}", code):
         raise HTTPException(400, "Coupon code must be 3-30 chars: letters, digits, _ or -")
-    if body.discount_type not in ("percent", "fixed_inr", "fixed_usd"):
-        raise HTTPException(400, "discount_type must be one of: percent, fixed_inr, fixed_usd")
-    if body.discount_type == "percent" and not (0 < body.discount_value <= 100):
-        raise HTTPException(400, "A percent discount must be between 0 and 100")
-    if body.discount_value <= 0:
-        raise HTTPException(400, "discount_value must be positive")
+    _check_coupon_discount(body)
     if await db.coupons.find_one({"code": code}):
         raise HTTPException(400, f"Coupon {code!r} already exists")
     doc = {**body.dict(), "code": code, "redeemed_count": 0, "created_at": now_iso()}
@@ -2258,8 +2385,7 @@ async def admin_update_coupon(code: str, body: AdminCouponIn, s: Dict[str, Any] 
     existing = await db.coupons.find_one({"code": code}, {"_id": 0})
     if not existing:
         raise HTTPException(404, "Coupon not found")
-    if body.discount_type not in ("percent", "fixed_inr", "fixed_usd"):
-        raise HTTPException(400, "discount_type must be one of: percent, fixed_inr, fixed_usd")
+    _check_coupon_discount(body)
     doc = {**body.dict(), "code": code, "redeemed_count": existing["redeemed_count"], "created_at": existing["created_at"]}
     await db.coupons.update_one({"code": code}, {"$set": doc})
     return doc
@@ -2345,6 +2471,13 @@ class UpiPaymentRequestIn(BaseModel):
     screenshot_url: Optional[str] = None
     coupon_code: Optional[str] = None
 
+async def _utr_in_use(utr_ref: str, statuses: List[str], *, exclude_id: Optional[str] = None) -> bool:
+    return bool(await db.payment_requests.find_one({
+        "utr_ref": {"$regex": f"^{re.escape(utr_ref)}$", "$options": "i"},
+        "status": {"$in": statuses},
+        "id": {"$ne": exclude_id},
+    }, {"_id": 0, "id": 1}))
+
 @api.post("/billing/upi/request")
 async def submit_upi_payment_request(body: UpiPaymentRequestIn, user=Depends(current_user)):
     """Records a seller's claim to have paid via UPI, for an admin to verify
@@ -2355,8 +2488,13 @@ async def submit_upi_payment_request(body: UpiPaymentRequestIn, user=Depends(cur
     consume a limited-use code."""
     if body.plan not in await plan_store.paid_plan_keys(db):
         raise HTTPException(400, f"Unknown plan: {body.plan}")
-    if not body.utr_ref.strip():
+    utr_ref = re.sub(r"\s+", "", body.utr_ref).upper()
+    if not utr_ref:
         raise HTTPException(400, "utr_ref is required")
+    if await _utr_in_use(utr_ref, ["pending", "approved"]):
+        raise HTTPException(400, "This UPI reference has already been submitted")
+    if body.screenshot_url and not _safe_image_url(body.screenshot_url):
+        raise HTTPException(400, "That screenshot link isn't valid. Upload it again.")
     plan_doc = await plan_store.live_plan_or_default(db, body.plan)
     amount_inr = plan_doc["price_inr_year"]
     coupon_code = None
@@ -2370,7 +2508,7 @@ async def submit_upi_payment_request(body: UpiPaymentRequestIn, user=Depends(cur
         "plan": body.plan,
         "amount_inr": amount_inr,
         "coupon_code": coupon_code,
-        "utr_ref": body.utr_ref.strip(),
+        "utr_ref": utr_ref,
         "screenshot_url": body.screenshot_url,
         "status": "pending",
         "created_at": now_iso(),
@@ -2404,6 +2542,7 @@ async def admin_list_payment_requests(
         seller = seller_by_id.get(r["seller_id"])
         r["seller_mobile_number"] = seller["mobile_number"] if seller else None
         r["seller_handle"] = seller.get("handle") if seller else None
+        r["screenshot_url"] = _safe_image_url(r.get("screenshot_url")) or None
     return {"total": total, "items": requests}
 
 @api.post("/admin/payment-requests/{request_id}/approve")
@@ -2413,17 +2552,26 @@ async def admin_approve_payment_request(request_id: str, s: Dict[str, Any] = Dep
         raise HTTPException(404, "Payment request not found")
     if req["status"] != "pending":
         raise HTTPException(400, f"Payment request is already {req['status']}")
-    period_end_iso = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
-    await _apply_subscription(
-        req["seller_id"], plan=req["plan"], source="upi", store_ref=f"upi-{request_id}",
-        product_id=f"upi_{req['plan']}", period_end_iso=period_end_iso,
-    )
-    if req.get("coupon_code"):
-        await _redeem_coupon(req["coupon_code"])
-    await db.payment_requests.update_one(
-        {"id": request_id},
+    if await _utr_in_use(req["utr_ref"], ["approved"], exclude_id=request_id):
+        raise HTTPException(400, "This UPI reference was already approved on another request")
+    # Claimed first so two clicks, or an approve racing a reject, can't both win.
+    claimed = await db.payment_requests.update_one(
+        {"id": request_id, "status": "pending"},
         {"$set": {"status": "approved", "reviewed_at": now_iso(), "reviewed_by": "admin"}},
     )
+    if claimed.matched_count == 0:
+        raise HTTPException(400, "This payment request was just reviewed")
+    try:
+        granted = await _grant_paid_year(
+            req["seller_id"], plan=req["plan"], source="upi", payment_ref=f"upi-{request_id}",
+        )
+    except Exception:
+        await db.payment_requests.update_one(
+            {"id": request_id}, {"$set": {"status": "pending", "reviewed_at": None, "reviewed_by": None}}
+        )
+        raise
+    if granted and req.get("coupon_code"):
+        await _redeem_coupon(req["coupon_code"])
     return {"ok": True}
 
 @api.post("/admin/payment-requests/{request_id}/reject")
@@ -2501,13 +2649,20 @@ async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Hea
         metadata = session.get("metadata") or {}
         plan_key = metadata.get("plan")
         seller_id = metadata.get("seller_id")
-        if plan_key and seller_id:
-            period_end_iso = (datetime.now(timezone.utc) + timedelta(days=365)).isoformat()
-            await _apply_subscription(
-                seller_id, plan=plan_key, source="stripe", store_ref=session["id"],
-                product_id=f"stripe_{plan_key}", period_end_iso=period_end_iso,
-            )
-            if metadata.get("coupon_code"):
+        if session.get("payment_status") == "unpaid":
+            logger.info(f"stripe session {session['id']} completed without payment, ignoring")
+        elif plan_key and seller_id:
+            # Stripe delivers an event more than once by design.
+            try:
+                granted = await _grant_paid_year(
+                    seller_id, plan=plan_key, source="stripe", payment_ref=session["id"],
+                )
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                logger.error(f"stripe session {session['id']} paid for a seller that no longer exists: {seller_id}")
+                return {"ok": True}
+            if granted and metadata.get("coupon_code"):
                 await _redeem_coupon(metadata["coupon_code"])
         else:
             logger.warning(f"stripe checkout.session.completed with incomplete metadata: {metadata}")

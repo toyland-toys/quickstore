@@ -8,13 +8,14 @@ import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
 import { FormField } from '@/src/components/FormField';
 
-type PlanKey = 'free' | 'standard' | 'business' | 'enterprise';
-
 type Plan = {
   name: string;
   product_limit: number | null;
+  duration_days: number | null;
+  is_free?: boolean;
   price_inr_month: number;
   price_inr_year: number;
+  price_usd_year: number;
   extras: string[];
 };
 
@@ -24,18 +25,16 @@ const EXTRA_LABEL: Record<string, string> = {
   priority_support: 'Priority support',
 };
 
-const PLAN_ORDER: PlanKey[] = ['free', 'standard', 'business', 'enterprise'];
-
 export default function PlansBilling() {
   const router = useRouter();
   const [plans, setPlans] = useState<Record<string, Plan> | null>(null);
   const [current, setCurrent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [switching, setSwitching] = useState<PlanKey | null>(null);
+  const [switching, setSwitching] = useState<string | null>(null);
   const [paymentMethods, setPaymentMethods] = useState<{ upi_available: boolean; stripe_available: boolean }>({
     upi_available: false, stripe_available: false,
   });
-  const [stripeLoading, setStripeLoading] = useState<PlanKey | null>(null);
+  const [stripeLoading, setStripeLoading] = useState<string | null>(null);
   const [couponCode, setCouponCode] = useState('');
 
   const load = useCallback(async () => {
@@ -54,23 +53,9 @@ export default function PlansBilling() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  // Native purchases (StoreKit2 / Play Billing) aren't wired up yet -- there is
-  // no web checkout for this app, upgrades only ever happen through an app
-  // store purchase from here. This is the one place that needs it plumbed in.
-  //
-  // Until Apple/Google products exist to test against, a development backend
-  // (APP_ENV != production) exposes a shortcut that grants the plan with no
-  // purchase at all -- see POST /api/billing/dev/subscribe. The backend
-  // reports whether that's available (current.dev_mode); it's hard-blocked
-  // server-side in production regardless of what the app sends.
-  const upgrade = async (planKey: PlanKey) => {
-    if (!current?.dev_mode) {
-      notify(
-        'Coming soon',
-        "In-app purchase isn't wired up in this build yet. Once it is, tapping Upgrade here will start the Apple/Google purchase flow for this plan.",
-      );
-      return;
-    }
+  // Testing shortcut: grants a plan with no payment. The backend reports whether
+  // it's available (current.dev_mode) and blocks it outright in production.
+  const upgrade = async (planKey: string) => {
     setSwitching(planKey);
     try {
       const status = await api('/billing/dev/subscribe', { method: 'POST', body: { plan: planKey } });
@@ -82,7 +67,7 @@ export default function PlansBilling() {
     }
   };
 
-  const payViaStripe = async (planKey: PlanKey) => {
+  const payViaStripe = async (planKey: string) => {
     setStripeLoading(planKey);
     try {
       const res: any = await api('/billing/stripe/checkout', {
@@ -96,6 +81,13 @@ export default function PlansBilling() {
       setStripeLoading(null);
     }
   };
+
+  const canPay = paymentMethods.upi_available || paymentMethods.stripe_available;
+  const planKeys = plans
+    ? Object.keys(plans).sort((a, b) =>
+        Number(!!plans[b].is_free) - Number(!!plans[a].is_free) || plans[a].price_inr_month - plans[b].price_inr_month)
+    : [];
+  const onFreePlan = !!plans?.[current?.plan]?.is_free || current?.plan === 'free';
 
   if (loading && !plans) {
     return (
@@ -119,7 +111,7 @@ export default function PlansBilling() {
         <View style={styles.devBanner}>
           <Ionicons name="construct-outline" size={16} color={theme.color.warning} />
           <Text style={styles.devBannerText}>
-            Dev mode: Upgrade grants the plan instantly, no real purchase. Disabled automatically in production.
+            Dev mode: the Switch button grants the plan instantly, no real purchase. Disabled automatically in production.
           </Text>
         </View>
       ) : null}
@@ -139,15 +131,22 @@ export default function PlansBilling() {
               {current.product_limit ? `Up to ${current.product_limit} products` : 'Unlimited products'}
             </Text>
           )}
+          {!onFreePlan && current.period_end ? (
+            <Text testID="plan-expiry" style={[styles.currentSub, !current.active && styles.currentSubWarn]}>
+              {current.active ? 'Paid until ' : 'Ended on '}
+              {new Date(current.period_end).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+              {current.active ? '' : ' — your store is offline until you renew'}
+            </Text>
+          ) : null}
         </View>
       ) : null}
 
-      {(paymentMethods.upi_available || paymentMethods.stripe_available) ? (
+      {canPay ? (
         <View style={{ paddingHorizontal: 16 }}>
           <FormField
             testID="plans-coupon-input"
             label="Have a coupon code?"
-            placeholder="Optional -- applies to UPI/card payment below"
+            placeholder="Optional"
             value={couponCode}
             onChangeText={setCouponCode}
             autoCapitalize="characters"
@@ -156,11 +155,10 @@ export default function PlansBilling() {
       ) : null}
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }}>
-        {plans && PLAN_ORDER.map((key) => {
+        {plans && planKeys.map((key) => {
           const plan = plans[key];
-          if (!plan) return null;
           const isCurrent = current?.plan === key;
-          const isFree = key === 'free';
+          const isFree = !!plan.is_free;
           return (
             <View key={key} style={[styles.planCard, isCurrent && styles.planCardActive]} testID={`plan-${key}`}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -169,7 +167,7 @@ export default function PlansBilling() {
               </View>
 
               {isFree ? (
-                <Text style={styles.planPrice}>Free for 10 days</Text>
+                <Text style={styles.planPrice}>Free for {plan.duration_days} days</Text>
               ) : (
                 <>
                   <Text style={styles.planPrice}>₹{plan.price_inr_month}<Text style={styles.planPriceSub}>/month</Text></Text>
@@ -192,7 +190,7 @@ export default function PlansBilling() {
                 </View>
               )}
 
-              {!isCurrent && (!isFree || current?.dev_mode) ? (
+              {!isCurrent && current?.dev_mode ? (
                 <Pressable
                   testID={`upgrade-${key}`}
                   style={[styles.upgradeBtn, switching === key && { opacity: 0.6 }]}
@@ -202,14 +200,16 @@ export default function PlansBilling() {
                   {switching === key ? (
                     <ActivityIndicator color={theme.color.onBrand} />
                   ) : (
-                    <Text style={styles.upgradeBtnText}>{current?.dev_mode ? 'Switch to this plan (dev)' : 'Upgrade'}</Text>
+                    <Text style={styles.upgradeBtnText}>Switch to this plan (dev)</Text>
                   )}
                 </Pressable>
               ) : null}
 
-              {!isCurrent && !isFree && (paymentMethods.upi_available || paymentMethods.stripe_available) ? (
+              {!isFree && canPay ? (
                 <View style={styles.altPayRow}>
-                  <Text style={styles.altPayLabel}>Or pay another way:</Text>
+                  <Text style={styles.altPayLabel}>
+                    {isCurrent ? 'Renew for 1 year. Any time you have left is kept.' : 'Get 1 year of this plan, starting today'}
+                  </Text>
                   <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
                     {paymentMethods.upi_available && (
                       <Pressable
@@ -217,7 +217,7 @@ export default function PlansBilling() {
                         style={styles.altPayBtn}
                         onPress={() => router.push({ pathname: '/pay-upi', params: { plan: key, coupon: couponCode.trim() || undefined } })}
                       >
-                        <Text style={styles.altPayBtnText}>UPI (India)</Text>
+                        <Text style={styles.altPayBtnText}>{isCurrent ? 'Renew with UPI' : 'Pay with UPI'}</Text>
                       </Pressable>
                     )}
                     {paymentMethods.stripe_available && (
@@ -228,14 +228,20 @@ export default function PlansBilling() {
                         disabled={stripeLoading !== null}
                       >
                         {stripeLoading === key ? (
-                          <ActivityIndicator color={theme.color.brand} />
+                          <ActivityIndicator color={theme.color.onBrand} />
                         ) : (
-                          <Text style={styles.altPayBtnText}>Card (international)</Text>
+                          <Text style={styles.altPayBtnText}>{isCurrent ? 'Renew by card' : 'Pay by card'} (${plan.price_usd_year})</Text>
                         )}
                       </Pressable>
                     )}
                   </View>
                 </View>
+              ) : null}
+
+              {!isFree && !canPay ? (
+                <Pressable testID={`plan-support-${key}`} style={styles.upgradeBtn} onPress={() => router.push('/support')}>
+                  <Text style={styles.upgradeBtnText}>{isCurrent ? 'Contact us to renew' : 'Contact us to upgrade'}</Text>
+                </Pressable>
               ) : null}
             </View>
           );
@@ -270,7 +276,7 @@ const styles = StyleSheet.create({
   upgradeBtn: { marginTop: 14, backgroundColor: theme.color.brand, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   upgradeBtnText: { color: theme.color.onBrand, fontWeight: '700' },
   altPayRow: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.color.border },
-  altPayLabel: { fontSize: 11, color: theme.color.onSurfaceMuted },
-  altPayBtn: { flex: 1, borderWidth: 1, borderColor: theme.color.brand, borderRadius: 10, paddingVertical: 10, alignItems: 'center' },
-  altPayBtnText: { color: theme.color.brand, fontWeight: '600', fontSize: 12 },
+  altPayLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
+  altPayBtn: { flex: 1, backgroundColor: theme.color.brand, borderRadius: 10, minHeight: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+  altPayBtnText: { color: theme.color.onBrand, fontWeight: '700', fontSize: 13, textAlign: 'center' },
 });

@@ -27,6 +27,7 @@ package installed at all.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
@@ -92,5 +93,6 @@ def verify_webhook(*, payload: bytes, sig_header: str, webhook_secret: str) -> D
         raise ValueError("Stripe webhook isn't configured yet -- set a webhook secret in admin Payment Settings")
     import stripe
 
-    event = stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
-    return event
+    stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
+    # Plain dicts: the SDK's own event objects stopped supporting .get().
+    return json.loads(payload)

@@ -41,7 +41,7 @@ httpx>=0.27.0           # calls the Google Play Developer API
 # --- Alternative payment methods ---
 # Only imported when STRIPE_SECRET_KEY is set (see payments.py), but kept
 # here so one image supports it without a rebuild. UPI needs no SDK.
-stripe>=9.0.0
+stripe>=9.0.0,<18
 
 # Removed as unused after auditing every import in the codebase: pandas, numpy,
 # jq, typer, python-jose, passlib, requests-oauthlib, email-validator, tzdata,
