@@ -7,9 +7,10 @@ import { theme } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
+import { SearchBar } from '@/src/components/ui';
+import { English } from '@/src/i18n';
 import { notify, confirmAction } from '@/src/utils/alert';
 
-const PLAN_KEYS = ['free', 'standard', 'business', 'enterprise'];
 const PAGE_SIZE = 30;
 type AudienceType = 'all' | 'plan' | 'sellers';
 
@@ -31,6 +32,8 @@ function timeAgo(iso?: string) {
  * backend server.py's "Notifications" section. */
 export default function AdminNotifications() {
   const router = useRouter();
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [planKeys, setPlanKeys] = useState<string[]>([]);
   const [history, setHistory] = useState<any[]>([]);
   const [historyTotal, setHistoryTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -49,21 +52,28 @@ export default function AdminNotifications() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res: any = await adminApi(`/admin/notifications?limit=${PAGE_SIZE}&offset=0`);
+      const res: any = await adminApi(`/admin/notifications?q=${encodeURIComponent(historyQuery.trim())}&limit=${PAGE_SIZE}&offset=0`);
       setHistory(res.items);
       setHistoryTotal(res.total);
     } catch (e: any) {
       notify('Could not load notification history', e.message);
     } finally { setLoading(false); }
-  }, []);
+  }, [historyQuery]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    const timer = setTimeout(load, 200);
+    return () => clearTimeout(timer);
+  }, [load]));
+
+  useFocusEffect(useCallback(() => {
+    adminApi('/admin/plans').then((plans: any) => setPlanKeys(Object.keys(plans))).catch(() => {});
+  }, []));
 
   const loadMore = async () => {
     if (loadingMore || history.length >= historyTotal) return;
     setLoadingMore(true);
     try {
-      const res: any = await adminApi(`/admin/notifications?limit=${PAGE_SIZE}&offset=${history.length}`);
+      const res: any = await adminApi(`/admin/notifications?q=${encodeURIComponent(historyQuery.trim())}&limit=${PAGE_SIZE}&offset=${history.length}`);
       setHistory((cur) => [...cur, ...res.items]);
     } finally { setLoadingMore(false); }
   };
@@ -169,7 +179,7 @@ export default function AdminNotifications() {
 
               {audienceType === 'plan' ? (
                 <View style={[styles.chipRow, { marginTop: 8 }]}>
-                  {PLAN_KEYS.map((p) => (
+                  {planKeys.map((p) => (
                     <Pressable key={p} testID={`audience-plan-${p}`} onPress={() => setAudiencePlan(p)} style={[styles.chip, audiencePlan === p && styles.chipActive]}>
                       <Text style={[styles.chipText, audiencePlan === p && styles.chipTextActive]}>{p}</Text>
                     </Pressable>
@@ -224,7 +234,8 @@ export default function AdminNotifications() {
 
               <View style={{ height: 24 }} />
               <Text style={styles.sectionTitle}>Sent</Text>
-              {loading ? <ActivityIndicator color={theme.color.brand} style={{ marginTop: 10 }} /> : null}
+              <View style={{ flexDirection: 'row' }}><English><SearchBar testID="admin-notifications-search" value={historyQuery} onChange={setHistoryQuery} placeholder="Search what you sent" /></English></View>
+              {loading ? <ActivityIndicator color={theme.color.brand} style={{ marginTop: 10 }} /> : history.length === 0 ? <Text style={[styles.helper, { marginTop: 14 }]}>{historyQuery ? 'Nothing matches.' : 'Nothing sent yet.'}</Text> : null}
             </View>
           }
           renderItem={({ item }) => (

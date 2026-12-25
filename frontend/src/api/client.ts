@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BACKEND_URL } from '../config';
+import { setSession } from '../session';
 
 const KEY = 'qs_token';
 const USER_KEY = 'qs_user';
@@ -42,6 +43,7 @@ export async function setToken(t: string) {
 
 export async function clearToken() {
   tokenCache = null;
+  setSession(null);
   await safeStore.del(KEY);
   await safeStore.del(USER_KEY);
 }
@@ -54,6 +56,10 @@ export async function getAdminPin() {
   if (adminPinCache) return adminPinCache;
   adminPinCache = (await safeStore.get(ADMIN_PIN_KEY)) || null;
   return adminPinCache;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
 }
 
 type ApiOptions = {
@@ -86,8 +92,9 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
   }
   if (!res.ok) {
     const msg = json?.detail || `Request failed (${res.status})`;
-    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    throw new ApiError(typeof msg === 'string' ? msg : JSON.stringify(msg), res.status);
   }
+  if (path === '/me' && json?.id) setSession(json);
   return json as T;
 }
 

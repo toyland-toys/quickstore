@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, ScrollView, Pressable, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,6 +10,7 @@ import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
 import { notify, confirmAction } from '@/src/utils/alert';
+import { currencySymbol, money, useSession } from '@/src/session';
 import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 
 type Props = { mode: 'new' | 'edit' };
@@ -19,7 +21,15 @@ type Catalogue = Record<string, { name: string; variants: TypeField[]; specs: Ty
 export function ProductForm({ mode }: Props) {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const shop = useSession()?.shop;
+  const symbol = currencySymbol().trim();
   const [title, setTitle] = useState('');
+  const [stock, setStock] = useState('');
+  const [loadedStock, setLoadedStock] = useState('');
+  const [compareAt, setCompareAt] = useState('');
+  const [options, setOptions] = useState<{ name: string; values: string }[]>([]);
+  const [gstRate, setGstRate] = useState('');
+  const [hsn, setHsn] = useState('');
   const [desc, setDesc] = useState('');
   const [price, setPrice] = useState('');
   const [moq, setMoq] = useState('1');
@@ -64,6 +74,11 @@ export function ProductForm({ mode }: Props) {
           setTitle(p.title); setDesc(p.description || ''); setPrice(String(p.price));
           setMoq(String(p.min_quantity)); setStatus(p.status);
           setImages(p.image_urls || []); setGroupId(p.group_id || null);
+          const count = p.stock_qty == null ? '' : String(p.stock_qty);
+          setStock(count); setLoadedStock(count);
+          setCompareAt(p.compare_at_price ? String(p.compare_at_price) : '');
+          setOptions((p.options || []).map((o: any) => ({ name: o.name, values: o.values.join(', ') })));
+          setGstRate(p.gst_rate == null ? '' : String(p.gst_rate)); setHsn(p.hsn_code || '');
           setProductType(p.product_type || 'default');
           setMetalType(p.metal_type || 'gold');
           setGrossWeight(p.gross_weight != null ? String(p.gross_weight) : '');
@@ -105,10 +120,17 @@ export function ProductForm({ mode }: Props) {
       notify('Missing info', 'Please fill title and a valid MOQ');
       return;
     }
+    if (stock.trim() && !/^\d+$/.test(stock.trim())) { notify('Check the stock', 'Use a whole number, such as 12'); return; }
+    if ([compareAt, gstRate].some(v => v.trim() && !(Number(v) >= 0))) { notify('Check the amounts', 'Use numbers only, such as 50'); return; }
     let body: any = {
       title: title.trim(), description: desc, min_quantity: m, status, group_id: groupId,
       image_urls: images, product_type: productType, attributes,
+      compare_at_price: compareAt.trim() ? Number(compareAt) : null,
+      options: options.map(o => ({ name: o.name, values: o.values.split(',') })),
+      gst_rate: gstRate.trim() ? Number(gstRate) : null, hsn_code: hsn.trim() || null,
     };
+    // Only when changed: an order accepted while this form is open has already lowered it.
+    if (mode === 'new' || stock.trim() !== loadedStock) body.stock_qty = stock.trim() ? Number(stock) : null;
     if (isJewellery) {
       const net = parseFloat(netWeight);
       if (isNaN(net) || net <= 0) { notify('Missing info', 'Enter a valid net weight for this jewellery item'); return; }
@@ -203,12 +225,12 @@ export function ProductForm({ mode }: Props) {
                 <View style={{ flex: 1 }}><FormField testID="form-net-weight" label="Net weight (g)" value={netWeight} onChangeText={setNetWeight} keyboardType="numeric" placeholder="5.0" /></View>
               </View>
               <View style={{ flexDirection: 'row', gap: 12 }}>
-                <View style={{ flex: 1 }}><FormField testID="form-making-charges" label="Making charges (₹)" value={makingCharges} onChangeText={setMakingCharges} keyboardType="numeric" placeholder="500" /></View>
-                <View style={{ flex: 1 }}><FormField testID="form-stone-charges" label="Stone charges (₹)" value={stoneCharges} onChangeText={setStoneCharges} keyboardType="numeric" placeholder="0" /></View>
+                <View style={{ flex: 1 }}><FormField testID="form-making-charges" label={`Making charges (${symbol})`} value={makingCharges} onChangeText={setMakingCharges} keyboardType="numeric" placeholder="500" /></View>
+                <View style={{ flex: 1 }}><FormField testID="form-stone-charges" label={`Stone charges (${symbol})`} value={stoneCharges} onChangeText={setStoneCharges} keyboardType="numeric" placeholder="0" /></View>
               </View>
               <View style={styles.computedPriceBox}>
-                <Text style={styles.label}>Price (today&apos;s rate: ₹{currentRate}/g)</Text>
-                <Text style={styles.computedPriceValue}>₹{computedPrice?.toFixed(0)}</Text>
+                <Text style={styles.label}>Price (today&apos;s rate: {money(currentRate)}/g)</Text>
+                <Text style={styles.computedPriceValue}>{money(computedPrice || 0)}</Text>
                 <Text style={styles.helper}>Recalculated automatically from Metal Rates every time this product is shown -- never edit it directly.</Text>
               </View>
               <View style={{ flexDirection: 'row' }}>
@@ -217,7 +239,7 @@ export function ProductForm({ mode }: Props) {
             </>
           ) : (
             <View style={{ flexDirection: 'row', gap: 12 }}>
-              <View style={{ flex: 1 }}><FormField testID="form-price" label="Price (₹)" value={price} onChangeText={setPrice} keyboardType="numeric" placeholder="250" /></View>
+              <View style={{ flex: 1 }}><FormField testID="form-price" label={`Price (${symbol})`} value={price} onChangeText={setPrice} keyboardType="numeric" placeholder="250" /></View>
               <View style={{ flex: 1 }}><FormField testID="form-moq" label="Min Quantity" value={moq} onChangeText={setMoq} keyboardType="numeric" placeholder="1" /></View>
             </View>
           )}
@@ -260,6 +282,37 @@ export function ProductForm({ mode }: Props) {
           ))}
           {typeFields.length > 0 ? <View style={{ height: 14 }} /> : null}
 
+          <FormField testID="form-compare-at" label={`Regular price (${symbol}, optional)`} value={compareAt} onChangeText={setCompareAt} keyboardType="decimal-pad" placeholder="Shown crossed out next to the price above" />
+
+          <Text style={styles.label}>What the buyer chooses</Text>
+          {options.map((o, i) => (
+            <View key={i} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+              <View style={{ width: 100 }}><FormField testID={`option-name-${i}`} placeholder="Size" value={o.name} onChangeText={name => setOptions(cur => cur.map((x, j) => (j === i ? { ...x, name } : x)))} /></View>
+              <View style={{ flex: 1 }}><FormField testID={`option-values-${i}`} placeholder="S, M, L" value={o.values} onChangeText={values => setOptions(cur => cur.map((x, j) => (j === i ? { ...x, values } : x)))} /></View>
+              <Pressable accessibilityLabel="Remove" testID={`option-remove-${i}`} style={{ height: 50, justifyContent: 'center' }} onPress={() => setOptions(cur => cur.filter((_, j) => j !== i))}><Ionicons name="close" size={22} color={theme.color.onSurfaceMuted} /></Pressable>
+            </View>
+          ))}
+          {options.length < 3 ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {['Size', 'Color', 'Other'].filter(n => n === 'Other' || !options.some(o => o.name === n)).map(name => (
+                <Pressable key={name} testID={`option-add-${name}`} onPress={() => setOptions(cur => [...cur, { name: name === 'Other' ? '' : name, values: '' }])} style={[styles.statusChip, { backgroundColor: theme.color.surfaceSecondary, borderColor: theme.color.border }]}>
+                  <Text style={{ fontSize: 12, fontWeight: '600' }}>{`+ ${name}`}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          <Text style={[styles.helper, { marginBottom: 18 }]}>Separate the values with commas. The price is the same for every choice.</Text>
+
+          <FormField testID="form-stock" label="Stock quantity (leave empty to not count)" value={stock} onChangeText={setStock} keyboardType="number-pad" placeholder="Not counted" />
+          <Text style={[styles.helper, { marginTop: -8, marginBottom: 18 }]}>Goes down when you accept an order and back up if you cancel it. Counted for the whole product, not for each size or color.</Text>
+
+          {shop?.gstin ? (
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <View style={{ flex: 1 }}><FormField testID="form-gst" label="GST rate (%)" value={gstRate} onChangeText={setGstRate} keyboardType="decimal-pad" placeholder={shop.default_gst_rate == null ? '18' : String(shop.default_gst_rate)} /></View>
+              <View style={{ flex: 1 }}><FormField testID="form-hsn" label="HSN code" value={hsn} onChangeText={setHsn} keyboardType="number-pad" maxLength={12} /></View>
+            </View>
+          ) : null}
+
           <Text style={styles.label}>Stock status</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>
             {STATUS_OPTIONS.map(s => {
@@ -282,7 +335,7 @@ export function ProductForm({ mode }: Props) {
               const active = groupId === g.id;
               return (
                 <Pressable key={g.id} testID={`group-pick-${g.name}`} onPress={() => setGroupId(g.id)} style={[styles.statusChip, { backgroundColor: active ? theme.color.brand : theme.color.surfaceSecondary, borderColor: active ? theme.color.brand : theme.color.border }]}>
-                  <Text style={{ color: active ? theme.color.onBrand : theme.color.onSurface, fontSize: 12, fontWeight: '600' }}>{g.name}</Text>
+                  <Text raw style={{ color: active ? theme.color.onBrand : theme.color.onSurface, fontSize: 12, fontWeight: '600' }}>{g.name}</Text>
                 </Pressable>
               );
             })}

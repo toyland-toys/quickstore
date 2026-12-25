@@ -8,6 +8,8 @@ import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, setAdminPin } from '@/src/api/client';
 import { adminApi } from '@/src/api/admin';
+import { MenuRow } from '@/src/components/ui';
+import { English } from '@/src/i18n';
 
 export default function Admin() {
   const router = useRouter();
@@ -102,6 +104,11 @@ export default function Admin() {
             )}
 
             <Text style={styles.section}>Manage</Text>
+            <English>
+              <MenuRow testID="admin-revenue-btn" icon="cash-outline" title="Revenue" sub="Money received, by month and currency" onPress={() => router.push('/admin-revenue')} />
+              <MenuRow testID="admin-activity-btn" icon="time-outline" title="Activity log" sub="Every change made in this panel, and from where" onPress={() => router.push('/admin-activity')} />
+            </English>
+            <View style={{ height: 2 }} />
             <Pressable testID="admin-notifications-btn" onPress={() => router.push('/admin-notifications')} style={styles.card}>
               <Ionicons name="megaphone-outline" size={22} color={theme.color.brand} />
               <View style={{ flex: 1, marginLeft: 12 }}>

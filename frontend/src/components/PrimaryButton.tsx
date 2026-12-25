@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, Pressable, StyleSheet, View, ActivityIndicator } from 'react-native';
+import { Pressable, StyleSheet, View, ActivityIndicator } from 'react-native';
+import { Text } from '@/src/i18n';
 import { theme } from '../theme';
 import * as Haptics from 'expo-haptics';
 

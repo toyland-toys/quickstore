@@ -1,178 +1,137 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Modal } from 'react-native';
+import React, { useState } from 'react';
+import { View, StyleSheet, Pressable, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { theme } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
+import { Chips, PagedList, SearchBar, ui, usePagedList, when } from '@/src/components/ui';
+import { Text } from '@/src/i18n';
+import { money, currencySymbol, useRole } from '@/src/session';
+import { ORDER_COLORS, NEXT_STEP, PAYMENT_LABEL, optionsText } from '@/src/orderStatus';
+import { notify } from '@/src/utils/alert';
+import { download } from '@/src/utils/download';
 
-const TABS = ['Pending', 'Accepted', 'Shipped'] as const;
-type Tab = typeof TABS[number];
-const PAGE_SIZE = 30;
+const TABS = ['', 'Pending', 'Accepted', 'Shipped', 'Delivered', 'Cancelled'].map(value => ({ value, label: value || 'All' }));
+const PAYMENTS = [{ value: '', label: 'Any' }, ...Object.entries(PAYMENT_LABEL).map(([value, label]) => ({ value, label }))];
+const NO_FILTERS = { min_total: '', max_total: '', date_from: '', date_to: '', payment: '' };
 
 export default function Orders() {
-  const [tab, setTab] = useState<Tab>('Pending');
-  const [items, setItems] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-
+  const router = useRouter();
+  const role = useRole();
+  const [tab, setTab] = useState('Pending');
+  const [q, setQ] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [minTotal, setMinTotal] = useState('');
-  const [maxTotal, setMaxTotal] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [appliedMinTotal, setAppliedMinTotal] = useState('');
-  const [appliedMaxTotal, setAppliedMaxTotal] = useState('');
-  const [appliedDateFrom, setAppliedDateFrom] = useState('');
-  const [appliedDateTo, setAppliedDateTo] = useState('');
+  const [draft, setDraft] = useState(NO_FILTERS);
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const set = (key: keyof typeof NO_FILTERS) => (value: string) => setDraft(d => ({ ...d, [key]: value }));
 
-  const buildParams = useCallback((offset: number) => {
-    const params = new URLSearchParams();
-    params.set('status', tab);
-    if (appliedMinTotal) params.set('min_total', appliedMinTotal);
-    if (appliedMaxTotal) params.set('max_total', appliedMaxTotal);
-    if (appliedDateFrom) params.set('date_from', appliedDateFrom);
-    if (appliedDateTo) params.set('date_to', appliedDateTo);
-    params.set('limit', String(PAGE_SIZE));
-    params.set('offset', String(offset));
-    return params;
-  }, [tab, appliedMinTotal, appliedMaxTotal, appliedDateFrom, appliedDateTo]);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ q: q.trim(), status: tab, ...filters })) if (value) params.set(key, value);
+  const list = usePagedList(`/orders?${params}`, api);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const advance = async (id: string, status: string) => {
     try {
-      const r: any = await api(`/orders?${buildParams(0)}`);
-      setItems(r.items);
-      setTotal(r.total);
-    } finally { setLoading(false); }
-  }, [buildParams]);
-
-  useFocusEffect(useCallback(() => { load(); }, [load]));
-
-  const loadMore = async () => {
-    if (loadingMore || items.length >= total) return;
-    setLoadingMore(true);
-    try {
-      const r: any = await api(`/orders?${buildParams(items.length)}`);
-      setItems((cur) => [...cur, ...r.items]);
-    } finally { setLoadingMore(false); }
+      await api(`/orders/${id}/status`, { method: 'PUT', body: { status } });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } catch (e: any) {
+      notify('Could not update order', e.message);
+    }
+    list.reload();
   };
 
-  const advance = async (id: string, next: string) => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    await api(`/orders/${id}/status`, { method: 'PUT', body: { status: next } });
-    load();
-  };
-
-  const applyFilters = () => {
-    setAppliedMinTotal(minTotal); setAppliedMaxTotal(maxTotal);
-    setAppliedDateFrom(dateFrom); setAppliedDateTo(dateTo);
-    setFiltersOpen(false);
-  };
-
-  const clearFilters = () => {
-    setMinTotal(''); setMaxTotal(''); setDateFrom(''); setDateTo('');
-    setAppliedMinTotal(''); setAppliedMaxTotal(''); setAppliedDateFrom(''); setAppliedDateTo('');
-    setFiltersOpen(false);
-  };
-
-  const activeFilterCount = (appliedMinTotal || appliedMaxTotal ? 1 : 0) + (appliedDateFrom || appliedDateTo ? 1 : 0);
+  const applyFilters = () => { setFilters(draft); setFiltersOpen(false); };
+  const clearFilters = () => { setDraft(NO_FILTERS); setFilters(NO_FILTERS); setFiltersOpen(false); };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text style={styles.title}>Orders</Text>
-          <Pressable testID="orders-filters-btn" onPress={() => setFiltersOpen(true)} style={styles.filterBtn}>
+          {role === 'staff' ? null : (
+            <Pressable testID="orders-download-btn" style={{ padding: 8 }} onPress={() => download(() => api('/exports', { method: 'POST', body: { kind: 'orders', date_from: filters.date_from || null, date_to: filters.date_to || null } }))}>
+              <Text style={ui.link}>Download</Text>
+            </Pressable>
+          )}
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <SearchBar testID="orders-search" value={q} onChange={setQ} placeholder="Buyer, mobile, order number or product" />
+          <Pressable testID="orders-filters-btn" accessibilityLabel="Filters" onPress={() => { setDraft(filters); setFiltersOpen(true); }} style={styles.filterBtn}>
             <Ionicons name="options-outline" size={20} color={theme.color.brand} />
-            {activeFilterCount > 0 ? <View style={styles.filterDot} /> : null}
+            {Object.values(filters).some(Boolean) ? <View style={styles.filterDot} /> : null}
           </Pressable>
         </View>
-        <View style={styles.tabs}>
-          {TABS.map(t => (
-            <Pressable key={t} testID={`orders-tab-${t}`} onPress={() => setTab(t)} style={[styles.tab, tab === t && styles.tabActive]}>
-              <Text style={[styles.tabText, tab === t && { color: theme.color.onSurface }]}>{t}</Text>
-            </Pressable>
-          ))}
-        </View>
+        <Chips testID="orders-tab" options={TABS} value={tab} onChange={setTab} />
       </View>
-      {!loading ? <Text style={styles.resultCount}>{total} order{total === 1 ? '' : 's'}</Text> : null}
-      {loading ? (
-        <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={theme.color.brand} /></View>
-      ) : items.length === 0 ? (
-        <View style={styles.empty}><Text style={{ color: theme.color.onSurfaceMuted }}>No {tab.toLowerCase()} orders match.</Text></View>
-      ) : (
-        <FlatList
-          data={items}
-          keyExtractor={i => i.id}
-          contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
-          onEndReachedThreshold={0.4}
-          onEndReached={loadMore}
-          ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 16 }} /> : null}
-          renderItem={({ item }) => (
-            <View style={styles.card} testID={`order-card-${item.id}`}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ fontWeight: '700', fontSize: 15 }}>{item.buyer_name}</Text>
-                <Text style={{ color: theme.color.brand, fontWeight: '700' }}>₹{item.total.toFixed(0)}</Text>
+
+      <PagedList
+        list={list} noun="order"
+        empty={q || Object.values(filters).some(Boolean) ? 'No orders match.' : 'No orders here yet.'}
+        renderItem={(item) => {
+          const next = NEXT_STEP[item.status];
+          const color = ORDER_COLORS[item.status];
+          return (
+            <Pressable style={ui.card} testID={`order-card-${item.id}`} onPress={() => router.push({ pathname: '/order/[id]', params: { id: item.id } })}>
+              <View style={ui.row}>
+                <Text raw style={{ fontWeight: '700', fontSize: 15, flex: 1 }} numberOfLines={1}>{item.buyer_name}</Text>
+                <Text raw style={{ color: theme.color.brand, fontWeight: '700' }}>{money(item.total, item.currency)}</Text>
               </View>
-              <Text style={{ color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 }}>{item.buyer_mobile}</Text>
-              <Text style={{ fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: 2 }}>{item.items.length} items · {item.buyer_address}</Text>
-              <View style={{ height: 1, backgroundColor: theme.color.divider, marginVertical: 10 }} />
+              <Text raw style={ui.sub}>{[item.order_no && `#${item.order_no}`, when(item.created_at), item.buyer_mobile].filter(Boolean).join(' · ')}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 10 }}>
+                <View style={[ui.pill, { backgroundColor: color.bg }]}><Text style={[ui.pillText, { color: color.fg }]}>{item.status}</Text></View>
+                {item.payment_status !== 'unpaid' ? (
+                  <View style={[ui.pill, { backgroundColor: item.payment_status === 'paid' ? '#E0EFE7' : '#FBEFD0' }]}>
+                    <Text style={[ui.pillText, { color: item.payment_status === 'paid' ? '#317159' : '#8A5F0A' }]}>{PAYMENT_LABEL[item.payment_status]}</Text>
+                  </View>
+                ) : null}
+                {item.channel === 'whatsapp' ? <View style={[ui.pill, { backgroundColor: '#E0F4E6' }]}><Text style={[ui.pillText, { color: '#12703C' }]}>WhatsApp</Text></View> : null}
+              </View>
               {item.items.slice(0, 3).map((it: any, i: number) => (
-                <Text key={i} style={{ fontSize: 12, color: theme.color.onSurface }}>{it.quantity}× {it.title}</Text>
+                <Text raw key={i} numberOfLines={1} style={{ fontSize: 13 }}>{it.quantity}× {it.title}{optionsText(it.options) ? ` (${optionsText(it.options)})` : ''}</Text>
               ))}
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-                {tab === 'Pending' && (
-                  <>
-                    <Pressable testID={`accept-${item.id}`} style={[styles.cta, { backgroundColor: theme.color.brand }]} onPress={() => advance(item.id, 'Accepted')}>
-                      <Text style={{ color: theme.color.onBrand, fontWeight: '700' }}>Accept</Text>
-                    </Pressable>
-                    <Pressable style={[styles.cta, { backgroundColor: theme.color.surfaceTertiary }]} onPress={() => advance(item.id, 'Cancelled')}>
-                      <Text style={{ color: theme.color.onSurface, fontWeight: '600' }}>Decline</Text>
-                    </Pressable>
-                  </>
-                )}
-                {tab === 'Accepted' && (
-                  <Pressable testID={`ship-${item.id}`} style={[styles.cta, { backgroundColor: theme.color.brand }]} onPress={() => advance(item.id, 'Shipped')}>
-                    <Text style={{ color: theme.color.onBrand, fontWeight: '700' }}>Mark shipped</Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
-          )}
-        />
-      )}
+              {item.items.length > 3 ? <Text style={ui.sub}>{`and ${item.items.length - 3} more`}</Text> : null}
+              {next ? (
+                <Pressable testID={`advance-${item.id}`} style={[ui.btn, { marginTop: 12 }]} onPress={() => advance(item.id, next.status)}>
+                  <Text style={ui.btnText}>{next.label}</Text>
+                </Pressable>
+              ) : null}
+            </Pressable>
+          );
+        }}
+      />
 
       <Modal visible={filtersOpen} animationType="slide" transparent onRequestClose={() => setFiltersOpen(false)}>
         <Pressable style={styles.modalBg} onPress={() => setFiltersOpen(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <Text style={styles.sheetTitle}>Filters</Text>
 
-            <Text style={styles.sheetLabel}>Order total (₹)</Text>
+            <Text style={styles.sheetLabel}>{`Order total (${currencySymbol().trim()})`}</Text>
             <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
               <View style={{ flex: 1 }}>
-                <FormField testID="filter-min-total" placeholder="Min" keyboardType="decimal-pad" value={minTotal} onChangeText={setMinTotal} />
+                <FormField testID="filter-min-total" placeholder="Min" keyboardType="decimal-pad" value={draft.min_total} onChangeText={set('min_total')} />
               </View>
               <View style={{ flex: 1 }}>
-                <FormField testID="filter-max-total" placeholder="Max" keyboardType="decimal-pad" value={maxTotal} onChangeText={setMaxTotal} />
+                <FormField testID="filter-max-total" placeholder="Max" keyboardType="decimal-pad" value={draft.max_total} onChangeText={set('max_total')} />
               </View>
             </View>
 
             <Text style={styles.sheetLabel}>Date range (YYYY-MM-DD)</Text>
             <View style={{ flexDirection: 'row', gap: 10, marginBottom: 8 }}>
               <View style={{ flex: 1 }}>
-                <FormField testID="filter-date-from" placeholder="From" value={dateFrom} onChangeText={setDateFrom} />
+                <FormField testID="filter-date-from" placeholder="From" value={draft.date_from} onChangeText={set('date_from')} />
               </View>
               <View style={{ flex: 1 }}>
-                <FormField testID="filter-date-to" placeholder="To" value={dateTo} onChangeText={setDateTo} />
+                <FormField testID="filter-date-to" placeholder="To" value={draft.date_to} onChangeText={set('date_to')} />
               </View>
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+            <Text style={styles.sheetLabel}>Payment</Text>
+            <Chips testID="filter-payment" options={PAYMENTS} value={draft.payment} onChange={set('payment')} />
+
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
               <Pressable testID="filter-clear-btn" onPress={clearFilters} style={styles.clearBtn}>
                 <Text style={styles.clearBtnText}>Clear</Text>
               </Pressable>
@@ -189,18 +148,10 @@ export default function Orders() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.color.surface },
-  header: { paddingHorizontal: 20, paddingTop: 8 },
+  header: { paddingHorizontal: 20, paddingTop: 8, gap: 12 },
   title: { fontSize: 28, fontWeight: '700' },
   filterBtn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.color.surfaceSecondary, borderWidth: 1, borderColor: theme.color.border },
   filterDot: { position: 'absolute', top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: theme.color.brand },
-  tabs: { flexDirection: 'row', backgroundColor: theme.color.surfaceTertiary, borderRadius: 999, padding: 4, marginTop: 12 },
-  tab: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 999 },
-  tabActive: { backgroundColor: theme.color.surfaceSecondary },
-  tabText: { color: theme.color.onSurfaceMuted, fontWeight: '600', fontSize: 13 },
-  resultCount: { color: theme.color.onSurfaceMuted, fontSize: 12, paddingHorizontal: 20, marginTop: 10 },
-  card: { backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 16, marginBottom: 10, borderWidth: 1, borderColor: theme.color.border },
-  cta: { paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10, flex: 1, alignItems: 'center' },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: theme.color.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 32 },
   sheetTitle: { fontSize: 17, fontWeight: '700', marginBottom: 16 },

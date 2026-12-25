@@ -1,4 +1,5 @@
 import { Alert, Platform } from 'react-native';
+import { t } from '@/src/i18n';
 
 /**
  * React Native Web's Alert.alert is a hard no-op (see
@@ -10,6 +11,7 @@ import { Alert, Platform } from 'react-native';
  */
 
 export function notify(title: string, message?: string) {
+  title = t(title); message = message && t(message);
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined') window.alert(message ? `${title}\n\n${message}` : title);
     return;
@@ -20,11 +22,12 @@ export function notify(title: string, message?: string) {
 type ConfirmButton = { text: string; onPress?: () => void; style?: 'default' | 'destructive' };
 
 export function confirmAction(title: string, message: string, confirmButton: ConfirmButton, cancelText = 'Cancel') {
+  title = t(title); message = t(message);
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) {
       confirmButton.onPress?.();
     }
     return;
   }
-  Alert.alert(title, message, [{ text: cancelText, style: 'cancel' }, confirmButton]);
+  Alert.alert(title, message, [{ text: t(cancelText), style: 'cancel' }, { ...confirmButton, text: t(confirmButton.text) }]);
 }

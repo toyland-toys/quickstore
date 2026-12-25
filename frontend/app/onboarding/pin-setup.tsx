@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, StyleSheet, Pressable } from 'react-native';
+import { Text } from '@/src/i18n';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -51,7 +52,9 @@ export default function PinSetup() {
       setLoading(true);
       await api('/auth/set-pin', { method: 'POST', body: { pin } });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      router.replace('/onboarding/handle');
+      // A team member, or a seller whose PIN was reset, already has a shop.
+      const me: any = await api('/me');
+      router.replace(me.handle ? '/(tabs)' : '/onboarding/handle');
     } catch (e: any) {
       setErr(e.message);
     } finally {

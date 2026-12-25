@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, TextInput, FlatList } from 'react-native';
+import { View, StyleSheet, Pressable, TextInput, FlatList } from 'react-native';
+import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -56,7 +57,7 @@ export default function Groups() {
         renderItem={({ item }) => (
           <View style={styles.row}>
             <Ionicons name="folder-outline" size={20} color={theme.color.brand} />
-            <Text style={{ flex: 1, fontWeight: '600', marginLeft: 10 }}>{item.name}</Text>
+            <Text raw style={{ flex: 1, fontWeight: '600', marginLeft: 10 }}>{item.name}</Text>
             <Pressable testID={`group-delete-${item.name}`} onPress={() => remove(item)}><Ionicons name="trash-outline" size={20} color={theme.color.error} /></Pressable>
           </View>
         )}

@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, ScrollView, Pressable, Switch, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
+import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -110,6 +111,11 @@ export default function StoreSettings() {
           <Pressable testID="store-metal-rates-btn" onPress={() => router.push('/metal-rates')} style={[styles.previewBtn, { marginTop: 8 }]}>
             <Ionicons name="diamond-outline" size={18} color={theme.color.brand} />
             <Text style={{ color: theme.color.brand, fontWeight: '700' }}>Metal rates (Gold / Silver)</Text>
+          </Pressable>
+
+          <Pressable testID="store-payments-btn" onPress={() => router.push('/shop-payments')} style={[styles.previewBtn, { marginTop: 8 }]}>
+            <Ionicons name="wallet-outline" size={18} color={theme.color.brand} />
+            <Text style={{ color: theme.color.brand, fontWeight: '700' }}>Payments, delivery and GST</Text>
           </Pressable>
 
           <Text style={styles.section}>Shop appearance</Text>

@@ -402,7 +402,7 @@ class TestTeam:
         assert shop.call("POST", "/products", {"title": "x", "price": 1}, h).status_code == 200
         assert shop.call("PUT", "/me/shop", {"tagline": "Hi", "upi_id": "owner@okaxis"}, h).status_code == 200
         assert shop.call("PUT", "/me/shop", {"upi_id": "thief@okaxis"}, h).status_code == 403
-        for method, path in (("POST", "/team/invite"), ("POST", "/team/sign-out-others"), ("GET", "/billing/upi/mine"), ("GET", "/domain-requests/mine")):
+        for method, path in (("POST", "/team/invite"), ("POST", "/team/sign-out-others"), ("GET", "/billing/upi/mine"), ("GET", "/domain-requests/mine"), ("POST", "/handles/claim")):
             assert shop.call(method, path, None, h).status_code == 403, path
         assert shop.call("DELETE", "/me", {"confirm_mobile_number": "x"}, h).status_code == 403
 

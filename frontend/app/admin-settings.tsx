@@ -20,14 +20,22 @@ export default function AdminSettings() {
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [supportEmail, setSupportEmail] = useState('');
   const [savingSupport, setSavingSupport] = useState(false);
+  const [orderSms, setOrderSms] = useState(false);
+  const [appStore, setAppStore] = useState('');
+  const [playStore, setPlayStore] = useState('');
+  const [savingLinks, setSavingLinks] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, support] = await Promise.all([
-        adminApi<{ otp_provider: 'dev' | 'twilio'; twilio_configured: boolean }>('/admin/settings'),
+      const [s, support, site] = await Promise.all([
+        adminApi<{ otp_provider: 'dev' | 'twilio'; twilio_configured: boolean; order_sms_enabled: boolean }>('/admin/settings'),
         adminApi<{ whatsapp_number: string; email: string }>('/admin/support-settings'),
+        adminApi<{ app_store_url: string | null; play_store_url: string | null }>('/admin/site-settings'),
       ]);
+      setOrderSms(s.order_sms_enabled);
+      setAppStore(site.app_store_url || '');
+      setPlayStore(site.play_store_url || '');
       setProvider(s.otp_provider);
       setTwilioConfigured(s.twilio_configured);
       setWhatsappNumber(support.whatsapp_number || '');
@@ -57,6 +65,21 @@ export default function AdminSettings() {
     } catch (e: any) {
       notify('Could not switch provider', e.message);
     } finally { setTogglingProvider(false); }
+  };
+
+  const toggleOrderSms = async (value: boolean) => {
+    try {
+      await adminApi('/admin/settings', { method: 'PUT', body: { order_sms_enabled: value } });
+      setOrderSms(value);
+    } catch (e: any) { notify('Could not change order texts', e.message); }
+  };
+
+  const saveLinks = async () => {
+    setSavingLinks(true);
+    try {
+      await adminApi('/admin/site-settings', { method: 'PUT', body: { app_store_url: appStore.trim(), play_store_url: playStore.trim() } });
+      notify('Updated', 'The website now uses these links.');
+    } catch (e: any) { notify('Could not save links', e.message); } finally { setSavingLinks(false); }
   };
 
   const changeAdminPin = async () => {
@@ -108,6 +131,14 @@ export default function AdminSettings() {
               </View>
               <Switch testID="admin-twilio-toggle" value={provider === 'twilio'} onValueChange={toggleProvider} disabled={togglingProvider} />
             </View>
+            <View style={{ height: 12 }} />
+            <View style={styles.card}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>Text sellers about new orders</Text>
+                <Text style={styles.cardSub}>Uses Twilio, so each text costs you money. A seller gets at most one every 10 minutes.</Text>
+              </View>
+              <Switch testID="admin-order-sms-toggle" value={orderSms} onValueChange={toggleOrderSms} disabled={!twilioConfigured} />
+            </View>
             <View style={{ height: 24 }} />
             <Text style={styles.heading}>Change admin PIN</Text>
             <FormField testID="admin-new-pin-input" label="New PIN (6-10 digits)" keyboardType="number-pad" secureTextEntry value={newPin} onChangeText={setNewPin} />
@@ -129,6 +160,14 @@ export default function AdminSettings() {
               value={supportEmail} onChangeText={setSupportEmail} autoCapitalize="none" keyboardType="email-address"
             />
             <PrimaryButton testID="admin-support-save-btn" title="Save support contact" onPress={saveSupportContact} loading={savingSupport} />
+
+            <View style={{ height: 24 }} />
+            <Text style={styles.heading}>App download links (shown on the website)</Text>
+            <Text style={styles.cardSub}>Until you add a link, the website says that app is coming soon and offers NowSell in the browser. The support contact above is also shown on the website.</Text>
+            <View style={{ height: 12 }} />
+            <FormField testID="admin-app-store-input" label="App Store link" placeholder="https://apps.apple.com/…" value={appStore} onChangeText={setAppStore} autoCapitalize="none" autoCorrect={false} />
+            <FormField testID="admin-play-store-input" label="Google Play link" placeholder="https://play.google.com/store/apps/details?id=…" value={playStore} onChangeText={setPlayStore} autoCapitalize="none" autoCorrect={false} />
+            <PrimaryButton testID="admin-links-save-btn" title="Save links" onPress={saveLinks} loading={savingLinks} />
           </ScrollView>
         )}
       </KeyboardAvoidingView>

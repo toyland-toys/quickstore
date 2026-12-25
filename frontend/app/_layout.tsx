@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { useIconFonts } from '@/src/hooks/use-icon-fonts';
 import { loadToken } from '@/src/api/client';
+import { loadLanguage } from '@/src/i18n';
 
 // Keep the native splash visible from cold start until icon fonts register.
 // Required because @expo/vector-icons' componentDidMount fallback fires
@@ -22,7 +23,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (loaded || error) {
       (async () => {
-        const t = await loadToken();
+        const [t] = await Promise.all([loadToken(), loadLanguage()]);
         SplashScreen.hideAsync();
         // /admin is the app-owner panel, gated by its own separate PIN (see
         // admin.tsx) -- not a seller session. Without this, loading it as a

@@ -1,10 +1,13 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
+import { SearchBar, ui } from '@/src/components/ui';
+import { English } from '@/src/i18n';
+import { download } from '@/src/utils/download';
 import { notify, confirmAction } from '@/src/utils/alert';
 
 const STATUS_FILTERS = ['pending', 'approved', 'rejected', 'all'] as const;
@@ -30,6 +33,8 @@ function timeAgo(iso?: string) {
 export default function AdminPayments() {
   const router = useRouter();
   const [filter, setFilter] = useState<StatusFilter>('pending');
+  const [q, setQ] = useState('');
+  const newest = useRef(0);
   const [requests, setRequests] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -39,15 +44,18 @@ export default function AdminPayments() {
   const qsFor = useCallback((f: StatusFilter, offset: number) => {
     const params = new URLSearchParams();
     if (f !== 'all') params.set('status', f);
+    if (q.trim()) params.set('q', q.trim());
     params.set('limit', String(PAGE_SIZE));
     params.set('offset', String(offset));
     return params.toString();
-  }, []);
+  }, [q]);
 
   const load = useCallback(async (f: StatusFilter) => {
     setLoading(true);
+    const mine = ++newest.current;
     try {
       const res: any = await adminApi(`/admin/payment-requests?${qsFor(f, 0)}`);
+      if (mine !== newest.current) return; // a later search has already gone out
       setRequests(res.items);
       setTotal(res.total);
     } catch (e: any) {
@@ -57,7 +65,10 @@ export default function AdminPayments() {
     }
   }, [qsFor]);
 
-  useFocusEffect(useCallback(() => { load(filter); }, [load, filter]));
+  useFocusEffect(useCallback(() => {
+    const timer = setTimeout(() => load(filter), 200);
+    return () => clearTimeout(timer);
+  }, [load, filter]));
 
   const loadMore = async () => {
     if (loadingMore || requests.length >= total) return;
@@ -108,7 +119,11 @@ export default function AdminPayments() {
           <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
         </Pressable>
         <Text style={styles.title}>Payment Requests</Text>
-        <View style={{ width: 26 }} />
+        <Pressable testID="admin-payment-requests-download" hitSlop={8} onPress={() => download(() => adminApi('/admin/exports', { method: 'POST', body: { kind: 'payment-requests' } }))}><Text style={ui.link}>Excel</Text></Pressable>
+      </View>
+
+      <View style={{ flexDirection: 'row', paddingHorizontal: 16, marginBottom: 12 }}>
+        <English><SearchBar testID="admin-payment-requests-search" value={q} onChange={setQ} placeholder="UTR, mobile, handle, shop or coupon" /></English>
       </View>
 
       <View style={styles.filterRow}>

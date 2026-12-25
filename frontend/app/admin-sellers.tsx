@@ -5,9 +5,10 @@ import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
+import { ui } from '@/src/components/ui';
+import { download } from '@/src/utils/download';
 import { notify, confirmAction } from '@/src/utils/alert';
 
-const PLAN_KEYS = ['free', 'standard', 'business', 'enterprise'];
 const PAGE_SIZE = 30;
 
 function timeAgo(iso?: string) {
@@ -25,6 +26,7 @@ function timeAgo(iso?: string) {
 export default function AdminSellers() {
   const router = useRouter();
   const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string }>();
+  const [planKeys, setPlanKeys] = useState<string[]>([]);
   const [sellers, setSellers] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState('');
@@ -86,6 +88,15 @@ export default function AdminSellers() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    adminApi('/admin/plans').then((plans: any) => setPlanKeys(Object.keys(plans))).catch(() => {});
+  }, []));
+
+  const openData = (view: 'products' | 'orders') => {
+    const { id, shop_title, handle, mobile_number } = detail;
+    setDetail(null);
+    router.push({ pathname: '/admin-seller-data', params: { id, view, name: shop_title || handle || mobile_number } });
+  };
 
   const openDetail = async (sellerId: string) => {
     setDetailLoading(true);
@@ -221,7 +232,7 @@ export default function AdminSellers() {
           <Ionicons name="chevron-back" size={26} color={theme.color.onSurface} />
         </Pressable>
         <Text style={styles.title}>Sellers</Text>
-        <View style={{ width: 26 }} />
+        <Pressable testID="admin-sellers-download" hitSlop={8} onPress={() => download(() => adminApi('/admin/exports', { method: 'POST', body: { kind: 'sellers' } }))}><Text style={ui.link}>Excel</Text></Pressable>
       </View>
 
       {stats ? (
@@ -317,14 +328,16 @@ export default function AdminSellers() {
               {detail.is_suspended ? <Text style={[styles.detailSub, { color: theme.color.error, fontWeight: '700' }]}>Account suspended</Text> : null}
 
               <View style={styles.statsRow}>
-                <View style={styles.statCard}>
+                <Pressable testID="seller-products-btn" style={styles.statCard} onPress={() => openData('products')}>
                   <Text style={styles.statLabel}>Products</Text>
                   <Text style={styles.statValue}>{detail.counts.products}</Text>
-                </View>
-                <View style={styles.statCard}>
+                  <Text style={ui.link}>View</Text>
+                </Pressable>
+                <Pressable testID="seller-orders-btn" style={styles.statCard} onPress={() => openData('orders')}>
                   <Text style={styles.statLabel}>Orders</Text>
                   <Text style={styles.statValue}>{detail.counts.orders}</Text>
-                </View>
+                  <Text style={ui.link}>View</Text>
+                </Pressable>
                 <View style={styles.statCard}>
                   <Text style={styles.statLabel}>Visitors</Text>
                   <Text style={styles.statValue}>{detail.counts.visitors}</Text>
@@ -346,7 +359,7 @@ export default function AdminSellers() {
                 onChangeText={setPlanDays}
               />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                {PLAN_KEYS.map((key) => (
+                {planKeys.map((key) => (
                   <Pressable
                     key={key}
                     testID={`set-plan-${key}`}

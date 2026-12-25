@@ -15,8 +15,6 @@ const DISCOUNT_TYPES = [
   { key: 'fixed_usd', label: '$ off' },
 ];
 
-const PAID_PLAN_KEYS = ['standard', 'business', 'enterprise'];
-
 type CouponForm = {
   discount_type: string;
   discount_value: string;
@@ -37,6 +35,7 @@ const EMPTY_FORM: CouponForm = {
  * directly there. */
 export default function AdminCoupons() {
   const router = useRouter();
+  const [planKeys, setPlanKeys] = useState<string[]>([]);
   const [coupons, setCoupons] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingCode, setEditingCode] = useState<string | null>(null);
@@ -54,6 +53,9 @@ export default function AdminCoupons() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    adminApi('/admin/plans').then((plans: any) => setPlanKeys(Object.keys(plans).filter(key => !plans[key].is_free))).catch(() => {});
+  }, []));
 
   const openEdit = (c: any) => {
     setForm({
@@ -207,7 +209,7 @@ export default function AdminCoupons() {
 
             <Text style={styles.sectionLabel}>Applicable plans (none selected = all paid plans)</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-              {PAID_PLAN_KEYS.map((p) => (
+              {planKeys.map((p) => (
                 <Pressable
                   key={p} testID={`coupon-plan-${p}`} onPress={() => togglePlan(p)}
                   style={[styles.chip, form.applicable_plans.includes(p) && styles.chipActive]}

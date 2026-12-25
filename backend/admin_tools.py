@@ -139,7 +139,10 @@ async def seller_products(seller_id: str, q: Optional[str] = None, limit: int = 
     limit, offset = _paging(limit, offset)
     total = await core.db.products.count_documents(query)
     items = await core.db.products.find(query, {"_id": 0}).sort("created_at", -1).skip(offset).limit(limit).to_list(limit)
-    return {"total": total, "items": [core.sign_product(p, user.get("metal_rates")) for p in items]}
+    return {
+        "total": total, "items": [core.sign_product(p, user.get("metal_rates")) for p in items],
+        "currency": commerce.currency_code((user.get("shop") or {}).get("currency")),
+    }
 
 
 @api.get("/admin/sellers/{seller_id}/orders")

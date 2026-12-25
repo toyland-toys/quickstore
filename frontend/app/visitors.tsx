@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, ActivityIndicator, Linking, RefreshControl } from 'react-native';
+import { View, StyleSheet, Pressable, FlatList, ActivityIndicator, Linking, RefreshControl } from 'react-native';
+import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -94,7 +95,7 @@ export default function Visitors() {
                 <Text style={styles.avatarText}>{initials(item.name)}</Text>
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.name} numberOfLines={1}>{item.name || 'Anonymous'}</Text>
+                <Text raw={!!item.name} style={styles.name} numberOfLines={1}>{item.name || 'Anonymous'}</Text>
                 <Text style={styles.mobile}>{item.mobile || 'No mobile shared'}</Text>
                 <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
               </View>

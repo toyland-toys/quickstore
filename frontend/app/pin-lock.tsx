@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { View, StyleSheet, Pressable } from 'react-native';
+import { Text } from '@/src/i18n';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,7 +24,10 @@ export default function PinLock() {
       try {
         const me: any = await api('/me');
         if (!me.has_pin) router.replace('/onboarding/pin-setup');
-      } catch {}
+      } catch (e: any) {
+        // Signed out from another device, or removed from the team: no PIN will help.
+        if (e.status === 401) { await clearToken(); router.replace('/onboarding/phone'); }
+      }
     })();
   }, [router]);
 

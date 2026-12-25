@@ -273,7 +273,7 @@ bearer = HTTPBearer(auto_error=False)
 
 # What a team member may do. Money and account ownership stay with the owner;
 # staff get only what's needed to handle orders and keep stock right.
-_OWNER_ONLY = re.compile(r"^(?:\* /(?:team|billing|domain-requests)(?:/.*)?|DELETE /me)$")
+_OWNER_ONLY = re.compile(r"^(?:\* /(?:team|billing|domain-requests)(?:/.*)?|DELETE /me|POST /handles/claim)$")
 _STAFF_ALLOWED = re.compile(
     r"^(?:GET /(?:me|support|groups|products|products/[^/]+|orders|orders/summary|orders/[^/]+|notifications)"
     r"|POST /(?:auth/set-pin|auth/verify-pin|push-tokens|push-tokens/remove|notifications/.+)"

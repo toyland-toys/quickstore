@@ -1,14 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { View, StyleSheet, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { publicShopOriginDisplay } from '@/src/config';
+import { money, useRole } from '@/src/session';
+import { MenuRow } from '@/src/components/ui';
 
 export default function Home() {
   const router = useRouter();
+  const role = useRole();
   const [me, setMe] = useState<any>(null);
   const [recent, setRecent] = useState<any[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
@@ -61,7 +65,7 @@ export default function Home() {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View>
             <Text style={styles.hello}>Hello,</Text>
-            <Text style={styles.shopName} testID="home-shop-name">{me?.shop?.title || me?.handle || 'your shop'}</Text>
+            <Text raw style={styles.shopName} testID="home-shop-name">{me?.shop?.title || me?.handle || 'your shop'}</Text>
             <Text style={styles.handleLine}>{publicShopOriginDisplay()}/{me?.handle || '—'}</Text>
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -120,51 +124,32 @@ export default function Home() {
           </View>
         </View>
 
-        <Text style={styles.section}>Quick actions</Text>
-        <View style={{ gap: 10 }}>
-          <Pressable testID="home-add-product-btn" onPress={() => router.push('/product/new')} style={styles.action}>
-            <Ionicons name="add-circle" size={22} color={theme.color.brand} />
-            <Text style={styles.actionText}>Add product</Text>
-            <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
-          </Pressable>
-          <Pressable testID="home-groups-btn" onPress={() => router.push('/groups')} style={styles.action}>
-            <Ionicons name="folder-outline" size={22} color={theme.color.brand} />
-            <Text style={styles.actionText}>Manage groups</Text>
-            <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
-          </Pressable>
-          <Pressable testID="home-customize-btn" onPress={() => router.push('/(tabs)/store')} style={styles.action}>
-            <Ionicons name="color-palette-outline" size={22} color={theme.color.brand} />
-            <Text style={styles.actionText}>Customize store</Text>
-            <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
-          </Pressable>
-          <Pressable testID="home-preview-btn" onPress={() => router.push('/storefront-preview')} style={styles.action}>
-            <Ionicons name="eye-outline" size={22} color={theme.color.brand} />
-            <Text style={styles.actionText}>Preview shop</Text>
-            <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
-          </Pressable>
-          <Pressable testID="home-visitors-btn" onPress={() => router.push('/visitors')} style={styles.action}>
-            <Ionicons name="people-outline" size={22} color={theme.color.brand} />
-            <Text style={styles.actionText}>Visitors</Text>
-            <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
-          </Pressable>
-          <Pressable testID="home-plans-billing-btn" onPress={() => router.push('/plans-billing')} style={styles.action}>
-            <Ionicons name="card-outline" size={22} color={theme.color.brand} />
-            <Text style={styles.actionText}>Plans & Billing</Text>
-            <Ionicons name="chevron-forward" size={18} color={theme.color.onSurfaceMuted} />
-          </Pressable>
-        </View>
+        {role === 'staff' ? null : (
+          <>
+            <Text style={styles.section}>Quick actions</Text>
+            <MenuRow testID="home-add-product-btn" icon="add-circle" title="Add product" onPress={() => router.push('/product/new')} />
+            <MenuRow testID="home-groups-btn" icon="folder-outline" title="Manage groups" onPress={() => router.push('/groups')} />
+            <MenuRow testID="home-customize-btn" icon="color-palette-outline" title="Customize store" onPress={() => router.push('/(tabs)/store')} />
+            <MenuRow testID="home-preview-btn" icon="eye-outline" title="Preview shop" onPress={() => router.push('/storefront-preview')} />
+            <MenuRow testID="home-reports-btn" icon="bar-chart-outline" title="Sales report" onPress={() => router.push('/reports')} />
+            <MenuRow testID="home-discounts-btn" icon="pricetag-outline" title="Discount codes" onPress={() => router.push('/discounts')} />
+            <MenuRow testID="home-reviews-btn" icon="star-outline" title="Reviews" onPress={() => router.push('/reviews')} />
+            <MenuRow testID="home-visitors-btn" icon="people-outline" title="Visitors" onPress={() => router.push('/visitors')} />
+            {role === 'owner' ? <MenuRow testID="home-plans-billing-btn" icon="card-outline" title="Plans & Billing" onPress={() => router.push('/plans-billing')} /> : null}
+          </>
+        )}
 
         <Text style={styles.section}>Recent orders</Text>
         {recent.length === 0 ? (
           <View style={styles.empty}><Text style={{ color: theme.color.onSurfaceMuted }}>No orders yet. Share your shop link to start receiving orders.</Text></View>
         ) : recent.map(o => (
-          <View key={o.id} style={styles.orderRow}>
+          <Pressable key={o.id} testID={`home-order-${o.id}`} style={styles.orderRow} onPress={() => router.push({ pathname: '/order/[id]', params: { id: o.id } })}>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: '700' }}>{o.buyer_name}</Text>
-              <Text style={{ color: theme.color.onSurfaceMuted, fontSize: 12 }}>{o.items.length} items · ₹{o.total.toFixed(0)}</Text>
+              <Text raw style={{ fontWeight: '700' }}>{o.buyer_name}</Text>
+              <Text style={{ color: theme.color.onSurfaceMuted, fontSize: 12 }}>{o.order_no ? `#${o.order_no} · ` : ''}{money(o.total, o.currency)}</Text>
             </View>
             <Text style={{ color: theme.color.brand, fontWeight: '600' }}>{o.status}</Text>
-          </View>
+          </Pressable>
         ))}
       </ScrollView>
     </SafeAreaView>
@@ -190,8 +175,6 @@ const styles = StyleSheet.create({
   statLabel: { color: theme.color.onSurfaceMuted, fontSize: 12 },
   statValue: { fontSize: 28, fontWeight: '700', marginTop: 6 },
   section: { fontSize: 14, fontWeight: '700', marginTop: 24, marginBottom: 12 },
-  action: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.brandTertiary, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 16, gap: 12 },
-  actionText: { flex: 1, color: theme.color.onSurface, fontWeight: '600' },
   empty: { padding: 16, backgroundColor: theme.color.surfaceSecondary, borderRadius: 12, borderWidth: 1, borderColor: theme.color.border },
   orderRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, padding: 14, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: theme.color.border },
 });
