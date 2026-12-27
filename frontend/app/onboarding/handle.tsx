@@ -8,6 +8,7 @@ import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
+import { cacheEpoch, peek, remember } from '@/src/api/cache';
 import { publicShopOriginDisplay } from '@/src/config';
 
 export default function HandleScreen() {
@@ -40,7 +41,10 @@ export default function HandleScreen() {
     if (!avail) return;
     try {
       setSaving(true);
-      await api('/handles/claim', { method: 'POST', body: { handle: handle.trim().toLowerCase() } });
+      const r: any = await api('/handles/claim', { method: 'POST', body: { handle: handle.trim().toLowerCase() } });
+      // So home opens with the new shop's name while it loads the rest.
+      const me = peek('/me');
+      if (me) remember('/me', { ...me, handle: r.handle, shop: { ...me.shop, title: me.shop?.title || r.handle } }, cacheEpoch());
       router.replace('/(tabs)');
     } catch (e: any) {
       setErr(e.message);

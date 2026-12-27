@@ -7,7 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { api } from '@/src/api/client';
+import { api, rememberPin } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
 
 const KEYS = ['1','2','3','4','5','6','7','8','9','','0','del'];
 
@@ -52,9 +53,10 @@ export default function PinSetup() {
     try {
       setLoading(true);
       await api('/auth/set-pin', { method: 'POST', body: { pin } });
+      await rememberPin(pin);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       // A team member, or a seller whose PIN was reset, already has a shop.
-      const me: any = await api('/me');
+      const me: any = peek('/me') || await api('/me');
       router.replace(me.handle ? '/(tabs)' : '/onboarding/handle');
     } catch (e: any) {
       setErr(e.message);

@@ -8,6 +8,7 @@ import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { publicShopOriginDisplay } from '@/src/config';
 import { money, useRole } from '@/src/session';
+import { HOME, loadHome } from '@/src/api/ahead';
 import { peek } from '@/src/api/cache';
 import { MenuRow, SkeletonRows, ThemeButton } from '@/src/components/ui';
 
@@ -15,11 +16,14 @@ export default function Home() {
   useThemeMode();
   const router = useRouter();
   const role = useRole();
-  const [me, setMe] = useState<any>(() => peek('/me') || null);
+  const [me, setMe] = useState<any>(() => peek(HOME.me) || null);
   // Null until known: "No orders yet" shouldn't flash at someone who has orders.
-  const [recent, setRecent] = useState<any[] | null>(() => peek('/orders?limit=3')?.items || null);
-  const [pendingCount, setPendingCount] = useState<number | null>(() => peek('/orders?status=Pending&limit=1')?.total ?? null);
-  const [lowStock, setLowStock] = useState<number | null>(null);
+  const [recent, setRecent] = useState<any[] | null>(() => peek(HOME.recent)?.items || null);
+  const [pendingCount, setPendingCount] = useState<number | null>(() => peek(HOME.pending)?.total ?? null);
+  const [lowStock, setLowStock] = useState<number | null>(() => {
+    const low = peek(HOME.low), out = peek(HOME.out);
+    return low && out ? low.total + out.total : null;
+  });
   const [refreshing, setRefreshing] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [criticalBanner, setCriticalBanner] = useState<any>(null);
@@ -29,18 +33,11 @@ export default function Home() {
       // Counts come from `total` on each filtered/paginated query rather
       // than fetching every product/order and counting client-side, which
       // would silently undercount once a seller has more than one page.
-      const [m, recentOrders, pendingRes, limitedRes, outRes, n]: any = await Promise.all([
-        api('/me'),
-        api('/orders?limit=3'),
-        api('/orders?status=Pending&limit=1'),
-        api(`/products?status=${encodeURIComponent('Limited stock')}&limit=1`),
-        api(`/products?status=${encodeURIComponent('Out of stock')}&limit=1`),
-        api('/notifications'),
-      ]);
+      const { me: m, recent: recentOrders, pending: pendingRes, low, out, notes: n } = await loadHome();
       setMe(m);
       setRecent(recentOrders.items);
       setPendingCount(pendingRes.total);
-      setLowStock(limitedRes.total + outRes.total);
+      setLowStock(low.total + out.total);
       setUnreadCount(n.unread_count);
       setCriticalBanner(n.notifications.find((x: any) => x.priority === 'critical' && !x.dismissed) || null);
     } catch {}

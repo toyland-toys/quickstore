@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { api } from '@/src/api/client';
+import { api, rememberPin } from '@/src/api/client';
 
 const KEYS = ['1','2','3','4','5','6','7','8','9','','0','del'];
 
@@ -52,6 +52,7 @@ export default function ChangePin() {
     try {
       setLoading(true);
       await api('/auth/set-pin', { method: 'POST', body: { pin } });
+      await rememberPin(pin);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       router.back();
     } catch (e: any) {

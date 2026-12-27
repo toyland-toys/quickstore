@@ -26,6 +26,7 @@ export default function OtpScreen() {
       setLoading(true);
       const r: any = await api('/auth/verify-otp', { method: 'POST', body: { mobile_number: mobile, code }, auth: false });
       await setToken(r.token);
+      api('/me').catch(() => {}); // ready for the next screens
       if (!r.user.has_pin) router.replace('/onboarding/pin-setup');
       else if (!r.user.handle) router.replace('/onboarding/handle');
       else router.replace('/(tabs)');

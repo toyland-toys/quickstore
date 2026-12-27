@@ -7,6 +7,7 @@ import { cacheEpoch, clearCache, remember } from './cache';
 
 const KEY = 'qs_token';
 const USER_KEY = 'qs_user';
+const PIN_KEY = 'qs_app_pin';
 const ADMIN_PIN_KEY = 'qs_admin_pin';
 const ADMIN_TOKEN_KEY = 'qs_admin_token';
 
@@ -46,14 +47,37 @@ export async function loadToken() {
   return tokenCache;
 }
 
+// The app PIN is also kept on the phone, so unlocking doesn't wait for the
+// server. It sits in the phone's encrypted store next to the sign-in token, and
+// never leaves this device. A browser has no such store, so there the server
+// checks it.
+const KEEPS_PIN = Platform.OS !== 'web';
+
+export async function rememberPin(pin: string) {
+  if (!KEEPS_PIN) return;
+  try {
+    await SecureStore.setItemAsync(PIN_KEY, pin, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+  } catch {}
+}
+export async function forgetPin() {
+  if (KEEPS_PIN) await SecureStore.deleteItemAsync(PIN_KEY).catch(() => {});
+}
+/** False also when no PIN is kept here: ask the server then. */
+export async function matchesKeptPin(pin: string): Promise<boolean> {
+  if (!KEEPS_PIN) return false;
+  try { return (await SecureStore.getItemAsync(PIN_KEY)) === pin; } catch { return false; }
+}
+
 export async function setToken(t: string) {
   clearCache();
+  await forgetPin();
   tokenCache = t;
   await safeStore.set(KEY, t);
 }
 
 export async function clearToken() {
   clearCache();
+  await forgetPin();
   tokenCache = null;
   setSession(null);
   await safeStore.del(KEY);

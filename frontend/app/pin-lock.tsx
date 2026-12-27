@@ -1,36 +1,50 @@
 import React, { useEffect, useState } from 'react';
 import { View, Pressable } from 'react-native';
 import { Text } from '@/src/i18n';
-import { useRouter } from 'expo-router';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { theme, themed, useThemeMode } from '@/src/theme';
-import { api, clearToken } from '@/src/api/client';
+import { api, clearToken, forgetPin, matchesKeptPin, rememberPin } from '@/src/api/client';
+import { startHome } from '@/src/api/ahead';
+import { peek } from '@/src/api/cache';
 
 const KEYS = ['1','2','3','4','5','6','7','8','9','','0','del'];
 
+const checkPin = (pin: string) => api('/auth/verify-pin', { method: 'POST', body: { pin } });
+
+/** Signed out from another device, or removed from the team. */
+async function leaveIfSignedOut(e: any) {
+  if (e.status !== 401) return;
+  await clearToken();
+  router.replace('/onboarding/phone');
+}
+
+/** After a quick unlock the server turned the PIN down: it was changed or
+ *  cleared elsewhere. With no connection there's no answer, and the app stays open. */
+async function lockAgain(e: any) {
+  if (e.message === 'Wrong PIN') { await forgetPin(); router.replace('/pin-lock'); }
+  else if (e.message === 'PIN not set') { await forgetPin(); router.replace('/onboarding/pin-setup'); }
+  else await leaveIfSignedOut(e);
+}
+
 export default function PinLock() {
   useThemeMode();
-  const router = useRouter();
   const [pin, setPin] = useState('');
   const [err, setErr] = useState<string | null>(null);
 
-  // An admin can clear a seller's PIN (e.g. for support), which otherwise
-  // leaves this screen stuck forever: verify-pin always 400s with "PIN not
-  // set" since there's nothing to check against. Catch that up front instead
-  // of waiting for the seller to enter a PIN that can never be right.
+  // Home starts loading now, so it's ready by the time the PIN is typed. The
+  // same reply tells us when no PIN will help.
   useEffect(() => {
-    (async () => {
-      try {
-        const me: any = await api('/me');
-        if (!me.has_pin) router.replace('/onboarding/pin-setup');
-      } catch (e: any) {
-        // Signed out from another device, or removed from the team: no PIN will help.
-        if (e.status === 401) { await clearToken(); router.replace('/onboarding/phone'); }
-      }
-    })();
-  }, [router]);
+    startHome().then(({ me }) => { if (!me.has_pin) router.replace('/onboarding/pin-setup'); }).catch(leaveIfSignedOut);
+  }, []);
+
+  const enter = async () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    const me = peek('/me') || await api('/me');
+    router.replace(me.handle ? '/(tabs)' : '/onboarding/handle');
+  };
 
   const press = async (k: string) => {
     Haptics.selectionAsync().catch(() => {});
@@ -39,19 +53,20 @@ export default function PinLock() {
     if (!k || pin.length >= 4) return;
     const next = pin + k;
     setPin(next);
-    if (next.length === 4) {
-      try {
-        await api('/auth/verify-pin', { method: 'POST', body: { pin: next } });
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        // Check user state to decide where to go
-        const me: any = await api('/me');
-        if (!me.handle) router.replace('/onboarding/handle');
-        else router.replace('/(tabs)');
-      } catch (e: any) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
-        setErr(e.message);
-        setPin('');
-      }
+    if (next.length < 4) return;
+    try {
+      const kept = await matchesKeptPin(next);
+      // A PIN that doesn't match the one kept here may have been changed on
+      // another phone, so the server has the last word.
+      if (!kept) await checkPin(next);
+      await enter();
+      if (kept) checkPin(next).catch(lockAgain);
+      else await rememberPin(next);
+    } catch (e: any) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      if (e.message === 'PIN not set') { router.replace('/onboarding/pin-setup'); return; }
+      setErr(e.message);
+      setPin('');
     }
   };
 
