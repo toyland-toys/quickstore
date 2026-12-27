@@ -8,6 +8,7 @@ import * as Haptics from 'expo-haptics';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api, rememberPin } from '@/src/api/client';
+import { offerBiometrics } from '@/src/biometrics';
 import { peek } from '@/src/api/cache';
 
 const KEYS = ['1','2','3','4','5','6','7','8','9','','0','del'];
@@ -58,6 +59,7 @@ export default function PinSetup() {
       // A team member, or a seller whose PIN was reset, already has a shop.
       const me: any = peek('/me') || await api('/me');
       router.replace(me.handle ? '/(tabs)' : '/onboarding/handle');
+      offerBiometrics();
     } catch (e: any) {
       setErr(e.message);
     } finally {

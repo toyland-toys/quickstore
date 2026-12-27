@@ -8,6 +8,7 @@ import { cacheEpoch, clearCache, remember } from './cache';
 const KEY = 'qs_token';
 const USER_KEY = 'qs_user';
 const PIN_KEY = 'qs_app_pin';
+const BIOMETRIC_KEY = 'qs_biometrics';
 const ADMIN_PIN_KEY = 'qs_admin_pin';
 const ADMIN_TOKEN_KEY = 'qs_admin_token';
 
@@ -60,17 +61,31 @@ export async function rememberPin(pin: string) {
   } catch {}
 }
 export async function forgetPin() {
-  if (KEEPS_PIN) await SecureStore.deleteItemAsync(PIN_KEY).catch(() => {});
+  if (!KEEPS_PIN) return;
+  await SecureStore.deleteItemAsync(PIN_KEY).catch(() => {});
+  await SecureStore.deleteItemAsync(BIOMETRIC_KEY).catch(() => {});
 }
-/** False also when no PIN is kept here: ask the server then. */
-export async function matchesKeptPin(pin: string): Promise<boolean> {
-  if (!KEEPS_PIN) return false;
-  try { return (await SecureStore.getItemAsync(PIN_KEY)) === pin; } catch { return false; }
+/** Null when no PIN is kept here: ask the server then. */
+export async function keptPin(): Promise<string | null> {
+  if (!KEEPS_PIN) return null;
+  try { return await SecureStore.getItemAsync(PIN_KEY); } catch { return null; }
 }
 
-export async function setToken(t: string) {
-  clearCache();
-  await forgetPin();
+/** Fingerprint or face unlock: "on", "no" once declined, or null if never asked. */
+export async function getBiometricChoice(): Promise<string | null> {
+  if (!KEEPS_PIN) return null;
+  try { return await SecureStore.getItemAsync(BIOMETRIC_KEY); } catch { return null; }
+}
+export async function setBiometricChoice(choice: 'on' | 'no') {
+  if (KEEPS_PIN) await SecureStore.setItemAsync(BIOMETRIC_KEY, choice).catch(() => {});
+}
+
+/** `samePerson` is for a fresh token for the account already signed in here. */
+export async function setToken(t: string, samePerson = false) {
+  if (!samePerson) {
+    clearCache();
+    await forgetPin();
+  }
   tokenCache = t;
   await safeStore.set(KEY, t);
 }

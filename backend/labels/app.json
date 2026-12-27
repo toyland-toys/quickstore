@@ -538,5 +538,17 @@
  "App theme",
  "System default",
  "Only for this app on this device. Your shop page has its own theme in Store.",
- "Could not refresh. Tap to try again."
+ "Could not refresh. Tap to try again.",
+ "Use PIN",
+ "Unlock NowSell",
+ "Confirm it is you",
+ "Unlock faster?",
+ "Use your fingerprint or face instead of typing your PIN. You can change this in Settings.",
+ "Turn on",
+ "Not now",
+ "Next time, unlock with your fingerprint or face.",
+ "Too many tries. Use your PIN.",
+ "Unlock with fingerprint or face",
+ "Your PIN still works too",
+ "Add a fingerprint or Face ID in your phone's settings first"
 ]

@@ -665,5 +665,17 @@
  "System default": "फ़ोन के हिसाब से",
  "Only for this app on this device. Your shop page has its own theme in Store.": "केवल इस फ़ोन पर इस ऐप के लिए। आपकी दुकान की थीम 'दुकान' में अलग से चुनें।",
  "Open your shop online today, run business 24x7": "आज ही अपनी दुकान ऑनलाइन खोलें, 24x7 बिज़नेस चलाएँ",
- "Could not refresh. Tap to try again.": "ताज़ा नहीं हुआ। फिर कोशिश के लिए टैप करें।"
+ "Could not refresh. Tap to try again.": "ताज़ा नहीं हुआ। फिर कोशिश के लिए टैप करें।",
+ "Use PIN": "PIN लिखें",
+ "Unlock NowSell": "NowSell खोलें",
+ "Confirm it is you": "पक्का करें कि आप ही हैं",
+ "Unlock faster?": "जल्दी खोलें?",
+ "Use your fingerprint or face instead of typing your PIN. You can change this in Settings.": "PIN लिखने की जगह फ़िंगरप्रिंट या चेहरे से खोलें। इसे सेटिंग में बदल सकते हैं।",
+ "Turn on": "चालू करें",
+ "Not now": "अभी नहीं",
+ "Next time, unlock with your fingerprint or face.": "अगली बार फ़िंगरप्रिंट या चेहरे से खोलें।",
+ "Too many tries. Use your PIN.": "बहुत बार कोशिश हो गई। अपना PIN लिखें।",
+ "Unlock with fingerprint or face": "फ़िंगरप्रिंट या चेहरे से खोलें",
+ "Your PIN still works too": "आपका PIN भी चलता रहेगा",
+ "Add a fingerprint or Face ID in your phone's settings first": "पहले फ़ोन की सेटिंग में फ़िंगरप्रिंट या Face ID जोड़ें"
 }

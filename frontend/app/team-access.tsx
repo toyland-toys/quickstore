@@ -63,7 +63,7 @@ export default function TeamAccess() {
     text: 'Sign out everyone', style: 'destructive',
     onPress: () => act(async () => {
       const r: any = await api('/team/sign-out-others', { method: 'POST' });
-      await setToken(r.token);
+      await setToken(r.token, true);
       registerPush();
       notify('Done', 'Only this device is signed in now.');
     }),

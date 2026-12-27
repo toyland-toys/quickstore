@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Pressable } from 'react-native';
 import { Text } from '@/src/i18n';
 import { router } from 'expo-router';
@@ -6,7 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { theme, themed, useThemeMode } from '@/src/theme';
-import { api, clearToken, forgetPin, matchesKeptPin, rememberPin } from '@/src/api/client';
+import { api, clearToken, forgetPin, keptPin, rememberPin } from '@/src/api/client';
+import { biometricsOn, offerBiometrics, unlockWithBiometrics } from '@/src/biometrics';
+import { launched } from '@/src/components/LaunchScreen';
 import { startHome } from '@/src/api/ahead';
 import { peek } from '@/src/api/cache';
 
@@ -46,6 +48,28 @@ export default function PinLock() {
     router.replace(me.handle ? '/(tabs)' : '/onboarding/handle');
   };
 
+  // Asked for as soon as the screen opens; the button brings it back.
+  const [biometrics, setBiometrics] = useState(false);
+  const withBiometrics = async () => {
+    const { ok, locked } = await unlockWithBiometrics();
+    if (locked) setErr('Too many tries. Use your PIN.');
+    if (!ok) return;
+    try {
+      await enter();
+      const pin = await keptPin();
+      if (pin) checkPin(pin).catch(lockAgain);
+    } catch (e: any) { setErr(e.message); }
+  };
+  useEffect(() => {
+    biometricsOn().then(async on => {
+      setBiometrics(on);
+      await launched;
+      if (on) unlock.current();
+    });
+  }, []);
+  const unlock = useRef(withBiometrics);
+  unlock.current = withBiometrics;
+
   const press = async (k: string) => {
     Haptics.selectionAsync().catch(() => {});
     setErr(null);
@@ -55,13 +79,14 @@ export default function PinLock() {
     setPin(next);
     if (next.length < 4) return;
     try {
-      const kept = await matchesKeptPin(next);
+      const kept = (await keptPin()) === next;
       // A PIN that doesn't match the one kept here may have been changed on
       // another phone, so the server has the last word.
       if (!kept) await checkPin(next);
       await enter();
       if (kept) checkPin(next).catch(lockAgain);
       else await rememberPin(next);
+      offerBiometrics();
     } catch (e: any) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
       if (e.message === 'PIN not set') { router.replace('/onboarding/pin-setup'); return; }
@@ -91,11 +116,12 @@ export default function PinLock() {
             <Pressable
               key={idx}
               testID={`lock-key-${k || 'spacer'}`}
-              onPress={() => press(k)}
-              disabled={!k}
-              style={({ pressed }) => [styles.key, pressed && k && { backgroundColor: theme.color.surfaceTertiary }]}
+              onPress={() => (k ? press(k) : unlock.current())}
+              disabled={!k && !biometrics}
+              accessibilityLabel={k ? undefined : 'Unlock with fingerprint or face'}
+              style={({ pressed }) => [styles.key, pressed && (k || biometrics) && { backgroundColor: theme.color.surfaceTertiary }]}
             >
-              {k === 'del' ? <Ionicons name="backspace-outline" size={26} color={theme.color.onSurface} /> : <Text style={styles.keyText}>{k}</Text>}
+              {k === 'del' ? <Ionicons name="backspace-outline" size={26} color={theme.color.onSurface} /> : k ? <Text style={styles.keyText}>{k}</Text> : biometrics ? <Ionicons name="finger-print" size={30} color={theme.color.brand} /> : null}
             </Pressable>
           ))}
         </View>

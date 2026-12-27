@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Pressable, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Pressable, ScrollView, Switch, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -7,7 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api, clearToken } from '@/src/api/client';
-import { MenuRow, ThemePicker } from '@/src/components/ui';
+import { Support, biometricSupport, biometricsOn, setBiometrics } from '@/src/biometrics';
+import { MenuRow, ThemePicker, ui } from '@/src/components/ui';
 import { peek } from '@/src/api/cache';
 import { useRole } from '@/src/session';
 import { unregisterPush } from '@/src/push';
@@ -72,6 +73,7 @@ export default function Settings() {
           right={unreadCount > 0 ? <View style={styles.settingsBadge}><Text style={styles.settingsBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text></View> : null}
         />
         <MenuRow testID="settings-change-pin-btn" icon="keypad-outline" title="Change app PIN" onPress={() => router.push('/change-pin')} />
+        <BiometricSwitch />
 
         <View style={{ height: 28 }} />
         <Pressable testID="settings-logout-btn" onPress={async () => { await unregisterPush(); await clearToken(); router.replace('/onboarding/phone'); }} style={styles.logoutRow}>
@@ -80,6 +82,28 @@ export default function Settings() {
         </Pressable>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/** Left out on a phone with no fingerprint reader or Face ID, and in a browser. */
+function BiometricSwitch() {
+  useThemeMode();
+  const [support, setSupport] = useState<Support>('none');
+  const [on, setOn] = useState(false);
+  useFocusEffect(useCallback(() => {
+    biometricSupport().then(setSupport);
+    biometricsOn().then(setOn);
+  }, []));
+  if (support === 'none') return null;
+  return (
+    <View style={[ui.card, ui.menu]}>
+      <Ionicons name="finger-print" size={22} color={theme.color.brand} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={ui.cardTitle}>Unlock with fingerprint or face</Text>
+        <Text style={ui.sub}>{support === 'ready' ? 'Your PIN still works too' : "Add a fingerprint or Face ID in your phone's settings first"}</Text>
+      </View>
+      <Switch testID="settings-biometrics" accessibilityLabel="Unlock with fingerprint or face" value={on} disabled={support !== 'ready'} onValueChange={async (next) => { if (await setBiometrics(next)) setOn(next); }} />
+    </View>
   );
 }
 

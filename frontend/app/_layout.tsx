@@ -6,13 +6,15 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 
+import LaunchScreen from '@/src/components/LaunchScreen';
 import { useIconFonts } from '@/src/hooks/use-icon-fonts';
 import { loadToken } from '@/src/api/client';
 import { loadCache } from '@/src/api/cache';
 import { loadLanguage } from '@/src/i18n';
 import { loadTheme, theme, useThemeMode } from '@/src/theme';
 
-// Keep the native splash visible from cold start until icon fonts register.
+// The native splash stays until LaunchScreen takes over, and that covers the
+// app until icon fonts register.
 // Required because @expo/vector-icons' componentDidMount fallback fires
 // Font.loadAsync against a broken vendor path if any <Icon> mounts before
 // the family is registered — which throws on Android Expo Go.
@@ -22,6 +24,7 @@ export default function RootLayout() {
   const mode = useThemeMode();
   const [themed, setThemed] = useState(false);
   const [loaded, error] = useIconFonts();
+  const [ready, setReady] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -33,7 +36,7 @@ export default function RootLayout() {
     if (themed && (loaded || error)) {
       (async () => {
         const [t] = await Promise.all([loadToken(), loadLanguage(), loadCache()]);
-        SplashScreen.hideAsync();
+        setReady(true);
         // /admin is the app-owner panel, gated by its own separate PIN (see
         // admin.tsx) -- not a seller session. Without this, loading it as a
         // fresh URL (rather than reaching it via the in-app gear icon) always
@@ -50,13 +53,14 @@ export default function RootLayout() {
     }
   }, [loaded, error, themed]);
 
-  if (!themed || (!loaded && !error)) return null;
+  if (!themed) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.color.surface } }} />
+        {(loaded || error) && <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.color.surface } }} />}
+        <LaunchScreen ready={ready} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

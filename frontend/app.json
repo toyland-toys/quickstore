@@ -32,12 +32,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-image.png",
-          "imageWidth": 160,
+          "image": "./assets/images/splash-name.png",
+          "imageWidth": 180,
           "resizeMode": "contain",
-          "backgroundColor": "#FFFFFF",
+          "backgroundColor": "#F9F9F8",
           "dark": {
-            "image": "./assets/images/splash-image.png",
+            "image": "./assets/images/splash-name-dark.png",
             "backgroundColor": "#121212"
           }
         }
@@ -48,6 +48,12 @@
         {
           "icon": "./assets/images/notification-icon.png",
           "color": "#CF3F29"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Unlock NowSell with Face ID instead of your PIN."
         }
       ]
     ],
