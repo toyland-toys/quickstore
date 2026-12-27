@@ -28,6 +28,14 @@ const safeStore = {
 // current origin on web, then the Expo dev host. '' means "this origin".
 const BASE = BACKEND_URL;
 
+// The API gives images as paths on its own server. A browser completes them; a
+// phone needs the full address. Taken off again when saving, so the database
+// never holds one server's address.
+const IMAGE_PATH = '"/api/images?key=';
+const IMAGE_URL = `"${BASE}/api/images?key=`;
+const forApp = (json: string) => (Platform.OS === 'web' ? json : json.split(IMAGE_PATH).join(IMAGE_URL));
+const forServer = (json: string) => (Platform.OS === 'web' ? json : json.split(IMAGE_URL).join(IMAGE_PATH));
+
 let tokenCache: string | null = null;
 let adminPinCache: string | null = null;
 
@@ -95,12 +103,12 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
   const res = await fetch(`${BASE}/api${path}`, {
     method: opts.method || 'GET',
     headers,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
+    body: opts.body ? forServer(JSON.stringify(opts.body)) : undefined,
   });
   const text = await res.text();
   let json: any = null;
   try {
-    json = text ? JSON.parse(text) : null;
+    json = text ? JSON.parse(forApp(text)) : null;
   } catch {
     json = { detail: text };
   }

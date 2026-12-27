@@ -1388,6 +1388,7 @@ async def _shop_context(request: Request, user: Dict[str, Any], shop: Dict[str, 
     return {
         "request": request,
         **await languages.shop_context(request, shop),
+        "shop_url": _shop_url(request, user["handle"]),
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
         "shop": shop,
         "currency": commerce.currency_code(shop.get("currency")),

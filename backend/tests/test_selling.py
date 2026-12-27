@@ -612,3 +612,11 @@ def test_sitemap_lists_open_shops(client, shop):
     urls = re.findall("<loc>(.*?)</loc>", r.text)
     assert "https://nowsell.online/privacy" in urls and "https://nowsell.online/toyshop" in urls
     assert f"https://nowsell.online/api/shop/toyshop/p/toy-car-{p['id']}" in urls and not any("closed" in u for u in urls)
+
+
+def test_shop_page_shares_the_website_address(client, shop, monkeypatch):
+    """Even when it was opened on the backend's own address."""
+    monkeypatch.setattr(config, "PUBLIC_SITE_URL", "https://nowsell.online")
+    page = client.get("/api/shop/toyshop").text
+    assert 'const SHOP_URL = "https://nowsell.online/toyshop";' in page
+    assert shop.order((shop.product(), 1))["track_url"].startswith("https://nowsell.online/api/track/")

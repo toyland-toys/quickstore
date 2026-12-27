@@ -239,7 +239,7 @@ gcloud run services update quickstore-frontend \
 
 **Links.** Set `PUBLIC_SITE_URL` on the backend to the address people use for the
 website. Order links, invoices, downloads, link previews and the sitemap use it.
-Without it, links made in the seller app show the backend's `run.app` address.
+In production it's `https://nowsell.online` unless you set something else.
 
 ```
 gcloud run services update quickstore-backend --region us-central1 \

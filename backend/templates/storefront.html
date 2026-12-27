@@ -41,6 +41,7 @@
 {% endif %}
 <meta name="twitter:card" content="summary_large_image" />
 <link rel="canonical" href="{{ canonical_url }}" />
+<link rel="icon" href="/favicon.ico" />
 <style>
 :root{
   --brand:{{ shop.bg_color or '#C25B4E' }};
@@ -498,7 +499,8 @@ const INITIAL_PRODUCT_ID = {{ (shared_product.id if shared_product else none)|to
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
 // ----- Share -----
-function catalogShareUrl(){ return window.location.origin + '/api/shop/' + HANDLE; }
+const SHOP_URL = {{ shop_url|tojson }};
+function catalogShareUrl(){ return SHOP_URL; }
 // Mirrors slugify()/product_share_path() in server.py -- keep them in sync.
 // The slug here is purely cosmetic; the server only ever looks up the UUID
 // on the end, so a stale/mismatched slug (e.g. built from a cached title)
@@ -510,7 +512,7 @@ function slugify(text){
 function productShareUrl(id){
   const p = PRODS_BY_ID[id];
   const slug = p ? slugify(p.title) : '';
-  return window.location.origin + '/api/shop/' + HANDLE + '/p/' + (slug ? slug + '-' : '') + id;
+  return new URL(SHOP_URL).origin + '/api/shop/' + HANDLE + '/p/' + (slug ? slug + '-' : '') + id;
 }
 let shareCtx = null;
 function openShare(url, title, text){
@@ -851,7 +853,7 @@ function orderMessage(o){
   return [T('Hi! I placed order #{0} at {1}:', o.order_no, SHOP_TITLE),'',...lines,'',
     ...(o.discount?[T('Discount')+': −'+money(o.discount)]:[]), ...(o.delivery_fee?[T('Delivery')+': '+money(o.delivery_fee)]:[]),
     T('Total')+': '+money(o.total),'',T('Name')+': '+o.buyer_name, ...(o.buyer_address?[T('Address')+': '+o.buyer_address]:[]),
-    ...(o.note?[T('Note')+': '+o.note]:[]),'',T('Order page')+': '+window.location.origin+o.track_path].join('\n');
+    ...(o.note?[T('Note')+': '+o.note]:[]),'',T('Order page')+': '+o.track_url].join('\n');
 }
 $('submit-order').addEventListener('click', async ()=>{
   const name=$('b-name').value.trim(), mobile=$('b-mobile').value.trim(), address=$('b-addr').value.trim();

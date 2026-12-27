@@ -98,6 +98,9 @@ export function apiUrl(path: string): string {
   return `${BACKEND_URL}${suffix}`;
 }
 
+/** The public website, for links made in the phone app. */
+const SITE_URL = stripTrailingSlash(process.env.EXPO_PUBLIC_SITE_URL || 'https://nowsell.online');
+
 /**
  * Origin buyers should use for a seller's public storefront.
  *
@@ -116,9 +119,10 @@ export function apiUrl(path: string): string {
  *     the app from already works for buyers too -- correct by default on a
  *     preview deploy or before a custom domain exists, with nothing to
  *     configure.
- *  3. The backend's own /api/shop route directly. Native builds have no
- *     "current origin" a buyer would ever visit, so this is also the fallback
- *     there.
+ *  3. In the phone app, the website itself: it has no current origin, and a
+ *     buyer should never see the backend's own address. A development build
+ *     falls back to the backend's /api/shop route, so links to a local server
+ *     keep working.
  */
 export function publicShopOrigin(): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -128,7 +132,8 @@ export function publicShopOrigin(): string {
     }
     if (window.location?.origin) return window.location.origin;
   }
-  return `${BACKEND_URL}/api/shop`;
+  if (__DEV__ && !process.env.EXPO_PUBLIC_SITE_URL) return `${BACKEND_URL}/api/shop`;
+  return SITE_URL;
 }
 
 /** publicShopOrigin() without the scheme, for compact on-screen display. */

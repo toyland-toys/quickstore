@@ -4,6 +4,7 @@ import { Text } from '@/src/i18n';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
@@ -41,11 +42,9 @@ export default function PhoneScreen() {
             <Ionicons name="language-outline" size={18} color={theme.color.brand} />
             <Text raw style={{ color: theme.color.brand, fontWeight: '700' }}>Language / भाषा</Text>
           </Pressable>
-          <View style={styles.logoCircle}>
-            <Ionicons name="storefront" size={28} color={theme.color.brand} />
-          </View>
+          <Image source={require('@/assets/images/logo.png')} style={{ width: 72, height: 72, marginBottom: 16 }} accessibilityLabel="NowSell" />
           <Text style={styles.title}>Welcome to NowSell</Text>
-          <Text style={styles.subtitle}>Run your wholesale toy shop from your phone.</Text>
+          <Text style={styles.subtitle}>Open your shop online today, run business 24x7</Text>
           <View style={{ height: 32 }} />
           <FormField
             testID="phone-input"
@@ -71,7 +70,6 @@ const styles = themed(() => ({
   safe: { flex: 1, backgroundColor: theme.color.surface },
   language: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -16, marginBottom: 16 },
   body: { flex: 1, paddingHorizontal: 20, paddingTop: 32 },
-  logoCircle: { width: 56, height: 56, borderRadius: 28, backgroundColor: theme.color.brandTertiary, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   title: { fontSize: 28, fontWeight: '700', color: theme.color.onSurface },
   subtitle: { fontSize: 15, color: theme.color.onSurfaceMuted, marginTop: 6 },
   helper: { fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: -4 },

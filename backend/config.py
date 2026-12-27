@@ -210,9 +210,9 @@ ADMIN_LOGIN_LOCKOUT_SECONDS = _int("ADMIN_LOGIN_LOCKOUT_SECONDS", 15 * 60)
 BACKEND_PUBLIC_URL = _str("BACKEND_PUBLIC_URL").rstrip("/")
 
 # The website visitors use, e.g. https://nowsell.online. Goes into share links,
-# the sitemap and search results. Leave it empty to use the address the visitor
-# came in on.
-PUBLIC_SITE_URL = _str("PUBLIC_SITE_URL").rstrip("/")
+# the sitemap and search results. In development, an empty value means the
+# address the visitor came in on.
+PUBLIC_SITE_URL = _str("PUBLIC_SITE_URL", "https://nowsell.online" if IS_PRODUCTION else "").rstrip("/")
 
 # Lets a scheduler (Cloud Scheduler, cron) call POST /api/tasks/daily, which
 # sends plan expiry reminders. Send it in the X-Task-Secret header. While this
