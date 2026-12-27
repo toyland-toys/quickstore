@@ -1,11 +1,12 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, Request
-from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse
+from fastapi.responses import Response, StreamingResponse, HTMLResponse, JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import asyncio
 import base64
+from collections import OrderedDict
 import html
 import json
 import re
@@ -957,16 +958,21 @@ async def list_products(
     if status:
         query["status"] = status
     cur = db.products.find(query, {"_id": 0}).sort("created_at", -1)
-    items = await cur.to_list(5000)
     rates = user.get("metal_rates") or {}
+    limit = max(1, min(limit, 200))
+    offset = max(0, offset)
+    if min_price is None and max_price is None:
+        total, items = await asyncio.gather(
+            db.products.count_documents(query), cur.skip(offset).limit(limit).to_list(limit)
+        )
+        return {"total": total, "items": [sign_product(p, rates) for p in items]}
+    items = await cur.to_list(5000)
     signed = [sign_product(p, rates) for p in items]
     if min_price is not None:
         signed = [p for p in signed if p["price"] >= min_price]
     if max_price is not None:
         signed = [p for p in signed if p["price"] <= max_price]
     total = len(signed)
-    limit = max(1, min(limit, 200))
-    offset = max(0, offset)
     return {"total": total, "items": signed[offset:offset + limit]}
 
 def _prepare_product_doc(body: ProductIn, user: Dict[str, Any], *, existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1160,7 +1166,7 @@ async def signed_get(key: str, user=Depends(current_user)):
 # ---- Public image proxy (stable, cacheable) ----
 import io
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
     import pillow_heif
     pillow_heif.register_heif_opener()
     _HEIC_OK = True
@@ -1171,8 +1177,62 @@ def _is_heic_key(key: str) -> bool:
     k = key.lower()
     return k.endswith(".heic") or k.endswith(".heif")
 
+# Small copies for lists. Fixed widths, so nobody can make the server resize to
+# every size there is. The newest few are kept in memory; apps and browsers
+# keep their own copy for a year.
+THUMB_WIDTHS = (200, 400, 800)
+MAX_THUMBS = 400
+_thumbs: "OrderedDict[tuple, bytes]" = OrderedDict()
+_thumb_slots = asyncio.Semaphore(4)
+
+def _make_thumb(key: str, width: int) -> bytes:
+    raw, _type, _length = get_storage().open(key)
+    img = Image.open(io.BytesIO(raw.read()))
+    img.draft("RGB", (width * 2, width * 2))  # lets a JPEG skip most of its decoding
+    img = ImageOps.exif_transpose(img)
+    if img.mode not in ("RGB", "RGBA"):
+        img = img.convert("RGBA" if "transparency" in img.info or img.mode in ("LA", "PA") else "RGB")
+    img.thumbnail((width, width * 2))
+    out = io.BytesIO()
+    img.save(out, format="WEBP", quality=78)
+    return out.getvalue()
+
+async def _thumb(key: str, width: int) -> Optional[bytes]:
+    """None when it can't be made, and the caller sends the original instead."""
+    found = _thumbs.get((key, width))
+    if found:
+        _thumbs.move_to_end((key, width))
+        return found
+    try:
+        async with _thumb_slots:
+            made = await asyncio.to_thread(_make_thumb, key, width)
+    except storage_mod.NotFound:
+        raise HTTPException(404, "Image not found")
+    except Exception as exc:
+        logger.warning("could not make a small copy of %s: %r", key, exc)
+        return None
+    _thumbs[(key, width)] = made
+    while len(_thumbs) > MAX_THUMBS:
+        _thumbs.popitem(last=False)
+    return made
+
+def thumb_url(url: Optional[str], width: int) -> str:
+    return f"{url}&w={width}" if url and "/api/images?key=" in url and "&w=" not in url else url or ""
+
+templates.env.filters["thumb"] = thumb_url
+
 @api.get("/images")
-async def images_proxy(key: str):
+async def images_proxy(key: str, w: Optional[int] = None):
+    if w in THUMB_WIDTHS:
+        try:
+            storage_mod.validate_key(key)
+        except storage_mod.StorageError:
+            raise HTTPException(400, "Invalid key")
+        small = await _thumb(key, w)
+        if small:
+            return Response(small, media_type="image/webp", headers={
+                "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff",
+            })
     try:
         storage_mod.validate_key(key)
     except storage_mod.StorageError:

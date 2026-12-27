@@ -1,9 +1,10 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, FlatList, Platform, Pressable, RefreshControl, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode, setThemeChoice, useThemeChoice } from '@/src/theme';
+import { peek } from '@/src/api/cache';
 import { Text, useT } from '@/src/i18n';
 
 /** Pieces shared by the screens that list and edit things. */
@@ -76,67 +77,111 @@ export function MenuRow({ icon, title, sub, onPress, testID, right }: {
   );
 }
 
-type Page = { total: number; items: any[] };
+/** Grey rows in the shape of a list, for the first time a page is opened. */
+export function SkeletonRows({ count = 6, picture }: { count?: number; picture?: boolean }) {
+  useThemeMode();
+  const fade = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const step = (toValue: number) => Animated.timing(fade, { toValue, duration: 700, useNativeDriver: Platform.OS !== 'web' });
+    const loop = Animated.loop(Animated.sequence([step(0.45), step(1)]));
+    loop.start();
+    return () => loop.stop();
+  }, [fade]);
+  const bar = (width: `${number}%`, height: number) => <View style={{ width, height, borderRadius: 6, backgroundColor: theme.color.surfaceTertiary }} />;
+  return (
+    <Animated.View testID="skeleton" accessibilityLabel="Loading" style={{ opacity: fade }}>
+      {Array.from({ length: count }, (_, i) => (
+        <View key={i} style={[ui.card, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+          {picture ? <View style={{ width: 64, height: 64, borderRadius: 12, backgroundColor: theme.color.surfaceTertiary }} /> : null}
+          <View style={{ flex: 1, gap: 10 }}>{bar(i % 2 ? '55%' : '70%', 14)}{bar('40%', 11)}{bar('22%', 11)}</View>
+        </View>
+      ))}
+    </Animated.View>
+  );
+}
 
-/** Loads a list 30 at a time. `path` already has its filters; a reply that
- *  arrives after the filters changed is dropped. */
+type Loaded = { path: string; items: any[]; total: number; extra: any };
+const PAGE = 30;
+const pageOf = (path: string, offset: number, limit = PAGE) => `${path}${/\?$/.test(path) ? '' : path.includes('?') ? '&' : '?'}limit=${limit}&offset=${offset}`;
+const fromCache = (path: string): Loaded | null => {
+  const r = peek(pageOf(path, 0));
+  return r?.items ? { path, items: r.items, total: r.total, extra: r } : null;
+};
+
+/** Loads a list 30 at a time. `path` already has its filters. What was loaded
+ *  before is shown at once and then refreshed; a reply that arrives after the
+ *  filters changed is dropped. */
 export function usePagedList(path: string, fetcher: (path: string) => Promise<any>) {
-  const [items, setItems] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
+  const [data, setData] = useState<Loaded | null>(() => fromCache(path));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [extra, setExtra] = useState<any>(null);
   const run = useRef(0);
   const busy = useRef(false);
-
-  const at = useCallback((offset: number): Promise<Page> =>
-    fetcher(`${path}${path.includes('?') ? '&' : '?'}limit=30&offset=${offset}`), [path, fetcher]);
+  const now = useRef(data);
+  now.current = data;
 
   const reload = useCallback(async () => {
     const mine = ++run.current;
     setLoading(true);
     try {
-      const r = await at(0);
+      // As many rows as are showing, so coming back from a product deep in the
+      // list doesn't jump to the top.
+      const have = now.current?.path === path ? now.current.items.length : 0;
+      const r = await fetcher(pageOf(path, 0, Math.min(200, Math.max(PAGE, have))));
       if (mine !== run.current) return;
-      setItems(r.items); setTotal(r.total); setExtra(r); setError(null);
+      setData({ path, items: r.items, total: r.total, extra: r }); setError(null);
     } catch (e: any) {
       if (mine === run.current) setError(e.message);
     } finally { if (mine === run.current) setLoading(false); }
-  }, [at]);
+  }, [path, fetcher]);
 
-  // A short wait, so typing in a search box doesn't send a request per letter.
   useFocusEffect(useCallback(() => {
-    const timer = setTimeout(reload, 200);
+    const changed = now.current?.path !== path;
+    const known = changed ? fromCache(path) : null;
+    if (known) setData(known);
+    // A short wait, so typing in a search box doesn't send a request per letter.
+    const timer = setTimeout(reload, changed && !known && now.current ? 200 : 0);
     return () => clearTimeout(timer);
-  }, [reload]));
+  }, [path, reload]));
 
   const more = async () => {
-    if (busy.current || loading || items.length >= total) return;
+    if (busy.current || loading || !data || data.path !== path || data.items.length >= data.total) return;
     busy.current = true;
     const mine = run.current;
     try {
-      const r = await at(items.length);
-      if (mine === run.current) setItems(cur => [...cur, ...r.items.filter(i => !cur.some(c => c.id === i.id))]);
+      const r = await fetcher(pageOf(path, data.items.length));
+      if (mine === run.current) setData(cur => cur && { ...cur, items: [...cur.items, ...r.items.filter((i: any) => !cur.items.some(c => c.id === i.id))] });
     } catch {} finally { busy.current = false; }
   };
-  return { items, total, loading, error, extra, reload, more, setItems };
+  const setItems = (next: any[] | ((cur: any[]) => any[])) =>
+    setData(cur => cur && { ...cur, items: typeof next === 'function' ? next(cur.items) : next });
+  return {
+    items: data?.items || [], total: data?.total || 0, extra: data?.extra, loading, error, reload, more, setItems,
+    first: !data && !error, // nothing to show yet
+    outdated: !!data && data.path !== path, // still showing the previous search
+  };
 }
 
-export function PagedList({ list, renderItem, empty, header, noun }: {
-  list: ReturnType<typeof usePagedList>; renderItem: (item: any) => React.ReactElement; empty: string;
-  header?: React.ReactElement | null; noun: string;
+export function PagedList({ list, renderItem, empty, header, noun, picture }: {
+  list: ReturnType<typeof usePagedList>; renderItem: (item: any) => React.ReactElement; empty: string | React.ReactElement;
+  header?: React.ReactElement | null; noun: string; picture?: boolean;
 }) {
-  useThemeMode();
-  const first = list.loading && list.items.length === 0;
+  const [pulled, setPulled] = useState(false);
   return (
     <FlatList
       data={list.items} keyExtractor={i => i.id} renderItem={({ item }) => renderItem(item)}
-      contentContainerStyle={{ padding: 16, paddingBottom: 100 }} keyboardShouldPersistTaps="handled"
-      onEndReachedThreshold={0.4} onEndReached={list.more}
-      ListHeaderComponent={<>{header}{first || list.error ? null : <Text style={ui.count}>{list.total} {noun}{list.total === 1 ? '' : 's'}</Text>}</>}
-      ListEmptyComponent={first ? <ActivityIndicator color={theme.color.brand} style={{ marginTop: 40 }} /> : (
+      style={{ opacity: list.outdated ? 0.5 : 1 }}
+      contentContainerStyle={{ padding: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled"
+      onEndReachedThreshold={0.6} onEndReached={list.more}
+      refreshControl={<RefreshControl refreshing={pulled} tintColor={theme.color.brand} onRefresh={async () => { setPulled(true); await list.reload(); setPulled(false); }} />}
+      ListHeaderComponent={<>
+        {header}
+        {list.error && list.items.length ? <Pressable onPress={list.reload}><Text style={[ui.sub, { color: theme.color.error, marginBottom: 10 }]}>Could not refresh. Tap to try again.</Text></Pressable> : null}
+        {list.first || (list.error && !list.items.length) ? null : <Text style={ui.count}>{list.total} {noun}{list.total === 1 ? '' : 's'}</Text>}
+      </>}
+      ListEmptyComponent={list.first ? <SkeletonRows picture={picture} /> : !list.error && typeof empty !== 'string' ? empty : (
         <View style={{ alignItems: 'center', padding: 24, gap: 12 }}>
-          <Text style={[ui.sub, { textAlign: 'center', fontSize: 14 }]}>{list.error || empty}</Text>
+          <Text style={[ui.sub, { textAlign: 'center', fontSize: 14 }]}>{list.error || (empty as string)}</Text>
           {list.error ? <Pressable onPress={list.reload}><Text style={ui.link}>Try again</Text></Pressable> : null}
         </View>
       )}

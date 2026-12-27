@@ -1,11 +1,12 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { Chips, Screen, ui } from '@/src/components/ui';
+import { Chips, Screen, SkeletonRows, ui } from '@/src/components/ui';
 import { Text } from '@/src/i18n';
 import { currencySymbol, money } from '@/src/session';
 import { confirmAction, notify } from '@/src/utils/alert';
@@ -15,12 +16,12 @@ const EMPTY = { id: '', code: '', kind: 'percent' as 'percent' | 'fixed', value:
 
 export default function Discounts() {
   useThemeMode();
-  const [items, setItems] = useState<any[] | null>(null);
+  const [items, setItems] = useState<any[] | null>(() => peek('/discounts') || null);
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    try { setItems(await api('/discounts')); } catch (e: any) { setItems([]); notify('Could not load discounts', e.message); }
+    try { setItems(await api('/discounts')); } catch (e: any) { setItems(cur => cur || []); notify('Could not load discounts', e.message); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
@@ -61,7 +62,7 @@ export default function Discounts() {
           </>
         )}
         <View style={{ height: 16 }} />
-        {items === null ? <ActivityIndicator color={theme.color.brand} /> : items.length === 0 && !form ? <Text style={[ui.sub, { textAlign: 'center' }]}>No codes yet.</Text> : items.map(d => (
+        {items === null ? <SkeletonRows count={2} /> : items.length === 0 && !form ? <Text style={[ui.sub, { textAlign: 'center' }]}>No codes yet.</Text> : items.map(d => (
           <View key={d.id} testID={`discount-${d.code}`} style={ui.card}>
             <View style={[ui.row, { alignItems: 'center' }]}>
               <Text raw style={ui.cardTitle}>{d.code}</Text>

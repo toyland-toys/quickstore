@@ -8,6 +8,7 @@ import * as SystemUI from 'expo-system-ui';
 
 import { useIconFonts } from '@/src/hooks/use-icon-fonts';
 import { loadToken } from '@/src/api/client';
+import { loadCache } from '@/src/api/cache';
 import { loadLanguage } from '@/src/i18n';
 import { loadTheme, theme, useThemeMode } from '@/src/theme';
 
@@ -31,7 +32,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (themed && (loaded || error)) {
       (async () => {
-        const [t] = await Promise.all([loadToken(), loadLanguage()]);
+        const [t] = await Promise.all([loadToken(), loadLanguage(), loadCache()]);
         SplashScreen.hideAsync();
         // /admin is the app-owner panel, gated by its own separate PIN (see
         // admin.tsx) -- not a seller session. Without this, loading it as a

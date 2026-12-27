@@ -10,6 +10,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 // The buyer's view keeps the shop's own theme, whatever mode this app is in.
 import { lightTheme as theme, LIGHT_STATUS_COLORS as STATUS_COLORS } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
+import { thumb } from '@/src/utils/thumb';
 import { money } from '@/src/session';
 import { publicShopOriginDisplay } from '@/src/config';
 
@@ -17,12 +19,11 @@ const W = Dimensions.get('window').width;
 
 export default function StorefrontPreview() {
   const router = useRouter();
-  const [data, setData] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<any>(() => peek(`/storefront/${peek('/me')?.handle}`) || null);
+  const [loading, setLoading] = useState(() => !data);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       const me: any = await api('/me');
       if (!me.handle) { setLoading(false); return; }
@@ -85,7 +86,7 @@ export default function StorefrontPreview() {
             return (
               <View key={p.id} style={[styles.card, isDark && { backgroundColor: dark.surface }]}>
                 {p.image_urls?.[0] ? (
-                  <Image source={{ uri: p.image_urls[0] }} style={styles.cardImg} contentFit="cover" />
+                  <Image source={{ uri: thumb(p.image_urls[0], 400) }} style={styles.cardImg} contentFit="cover" />
                 ) : <View style={[styles.cardImg, { backgroundColor: theme.color.surfaceTertiary }]} />}
                 <View style={{ padding: 10 }}>
                   <Text raw numberOfLines={1} style={{ fontWeight: '700', color: isDark ? dark.ink : theme.color.onSurface }}>{p.title}</Text>

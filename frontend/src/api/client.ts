@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BACKEND_URL } from '../config';
 import { setSession } from '../session';
+import { cacheEpoch, clearCache, remember } from './cache';
 
 const KEY = 'qs_token';
 const USER_KEY = 'qs_user';
@@ -46,11 +47,13 @@ export async function loadToken() {
 }
 
 export async function setToken(t: string) {
+  clearCache();
   tokenCache = t;
   await safeStore.set(KEY, t);
 }
 
 export async function clearToken() {
+  clearCache();
   tokenCache = null;
   setSession(null);
   await safeStore.del(KEY);
@@ -65,6 +68,7 @@ export async function setAdminToken(token: string | null) {
 export const getAdminToken = () => safeStore.get(ADMIN_TOKEN_KEY);
 
 export async function clearAdmin() {
+  clearCache('/admin');
   adminPinCache = null;
   await safeStore.del(ADMIN_PIN_KEY);
   await safeStore.del(ADMIN_TOKEN_KEY);
@@ -100,6 +104,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     const t = await loadToken();
     if (t) headers.Authorization = `Bearer ${t}`;
   }
+  const at = cacheEpoch();
   const res = await fetch(`${BASE}/api${path}`, {
     method: opts.method || 'GET',
     headers,
@@ -117,6 +122,7 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
     throw new ApiError(typeof msg === 'string' ? msg : JSON.stringify(msg), res.status);
   }
   if (path === '/me' && json?.id) setSession(json);
+  if (!opts.method || opts.method === 'GET') remember(path, json, at);
   return json as T;
 }
 

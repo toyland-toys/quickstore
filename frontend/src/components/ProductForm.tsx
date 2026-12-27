@@ -9,6 +9,9 @@ import { theme, STATUS_OPTIONS, STATUS_COLORS, themed, useThemeMode } from '@/sr
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
+import { thumb } from '@/src/utils/thumb';
+import { SkeletonRows } from '@/src/components/ui';
 import { notify, confirmAction } from '@/src/utils/alert';
 import { currencySymbol, money, useSession } from '@/src/session';
 import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
@@ -59,7 +62,13 @@ export function ProductForm({ mode }: Props) {
 
   useEffect(() => {
     (async () => {
-      const [g, me, cat]: any = await Promise.all([api('/groups'), api('/me'), api('/product-types', { auth: false })]);
+      // Groups, settings and categories rarely change, so the ones already loaded
+      // open the form at once. The product itself always comes fresh.
+      const have = (path: string) => peek(path) || api(path);
+      const [g, me, cat, p]: any = await Promise.all([
+        have('/groups'), have('/me'), have('/product-types'), mode === 'edit' && id ? api(`/products/${id}`) : null,
+      ]);
+      api('/me').then((m: any) => { setMetalRates(m.metal_rates); setEnabledTypes(m.enabled_product_types || ['default']); }).catch(() => {});
       setGroups(g);
       setMetalRates(me.metal_rates);
       const enabled: string[] = me.enabled_product_types || ['default'];
@@ -71,7 +80,6 @@ export function ProductForm({ mode }: Props) {
       }
       if (mode === 'edit' && id) {
         try {
-          const p: any = await api(`/products/${id}`);
           setTitle(p.title); setDesc(p.description || ''); setPrice(String(p.price));
           setMoq(String(p.min_quantity)); setStatus(p.status);
           setImages(p.image_urls || []); setGroupId(p.group_id || null);
@@ -168,7 +176,7 @@ export function ProductForm({ mode }: Props) {
     });
   };
 
-  if (loading) return <SafeAreaView style={styles.safe}><ActivityIndicator color={theme.color.brand} style={{ marginTop: 40 }} /></SafeAreaView>;
+  if (loading) return <SafeAreaView style={styles.safe}><View style={{ padding: 20 }}><SkeletonRows count={5} /></View></SafeAreaView>;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -186,7 +194,7 @@ export function ProductForm({ mode }: Props) {
             </Pressable>
             {images.map((uri, i) => (
               <View key={i} style={styles.imgTile}>
-                <Image source={{ uri }} style={{ width: '100%', height: '100%', borderRadius: 12 }} contentFit="cover" />
+                <Image source={{ uri: thumb(uri, 400) }} style={{ width: '100%', height: '100%', borderRadius: 12 }} contentFit="cover" />
                 <Pressable testID={`remove-image-${i}`} onPress={() => setImages(s => s.filter((_, j) => j !== i))} style={styles.imgRemove}>
                   <Ionicons name="close" size={14} color="#fff" />
                 </Pressable>

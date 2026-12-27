@@ -2,15 +2,32 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { CATALOG_PATH, peek } from '@/src/api/cache';
+import { thumb } from '@/src/utils/thumb';
 import { Text, useT } from '@/src/i18n';
 import { money, useRole } from '@/src/session';
 import { listenForPush, registerPush } from '@/src/push';
 
 const CHECK_EVERY_MS = 30_000;
+
+/** Fetches what the next taps will need, once home has had its turn. */
+function useFetchAhead() {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      for (const path of ['/groups', '/product-types', '/orders?status=Pending&limit=30&offset=0']) if (!peek(path)) api(path).catch(() => {});
+      api(CATALOG_PATH).then((r: any) => {
+        const pictures = r.items.slice(0, 10).map((p: any) => p.image_urls?.[0]).filter(Boolean).map((u: string) => thumb(u, 200));
+        if (pictures.length) Image.prefetch(pictures);
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, []);
+}
 
 /** The number on the Orders tab, and the order that arrived while the app was open. */
 function useNewOrders() {
@@ -51,6 +68,7 @@ export default function TabsLayout() {
   const { pending, arrived, clear, check } = useNewOrders();
   // With notifications on, the phone shows its own banner, so ours stays out of the way.
   const [push, setPush] = useState(false);
+  useFetchAhead();
   useEffect(() => { registerPush().then(setPush); }, []);
   // This screen only exists once the PIN is in, so a tapped notification never skips it.
   useEffect(() => listenForPush(id => router.push({ pathname: '/order/[id]', params: { id } }), check), [router, check]);

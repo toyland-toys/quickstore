@@ -1,14 +1,16 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, View } from 'react-native';
+import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Clipboard from 'expo-clipboard';
 import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { peek, peekItem } from '@/src/api/cache';
+import { thumb } from '@/src/utils/thumb';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { Screen, ui, when } from '@/src/components/ui';
+import { Screen, SkeletonRows, ui, when } from '@/src/components/ui';
 import { Text, t } from '@/src/i18n';
 import { money, useSession } from '@/src/session';
 import { NEXT_STEP, ORDER_COLORS, PAYMENT_LABEL, optionsText } from '@/src/orderStatus';
@@ -20,7 +22,7 @@ export default function OrderDetail() {
   useThemeMode();
   const { id } = useLocalSearchParams<{ id: string }>();
   const shop = useSession()?.shop;
-  const [order, setOrder] = useState<any>(null);
+  const [order, setOrder] = useState<any>(() => peek(`/orders/${id}`) || peekItem('/orders?', id) || null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +47,7 @@ export default function OrderDetail() {
   if (!order) {
     return (
       <Screen title="Order">
-        {error ? <Text style={[ui.sub, { padding: 24, textAlign: 'center' }]}>{error}</Text> : <ActivityIndicator color={theme.color.brand} style={{ marginTop: 40 }} />}
+        {error ? <Text style={[ui.sub, { padding: 24, textAlign: 'center' }]}>{error}</Text> : <View style={{ padding: 20 }}><SkeletonRows count={4} /></View>}
       </Screen>
     );
   }
@@ -114,7 +116,7 @@ export default function OrderDetail() {
           <Text style={ui.label}>Items</Text>
           {order.items.map((it: any, i: number) => (
             <View key={i} style={{ flexDirection: 'row', gap: 12, paddingVertical: 8 }}>
-              {it.image_url ? <Image source={{ uri: it.image_url }} style={{ width: 44, height: 44, borderRadius: 8 }} contentFit="cover" /> : null}
+              {it.image_url ? <Image source={{ uri: thumb(it.image_url, 200) }} style={{ width: 44, height: 44, borderRadius: 8 }} contentFit="cover" /> : null}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text raw style={{ fontWeight: '600' }}>{it.title}</Text>
                 {optionsText(it.options) ? <Text raw style={ui.sub}>{optionsText(it.options)}</Text> : null}

@@ -6,6 +6,7 @@ import { STATUS_COLORS, theme, useThemeMode } from '@/src/theme';
 import { adminApi } from '@/src/api/admin';
 import { Chips, PagedList, Screen, SearchBar, ui, usePagedList, when } from '@/src/components/ui';
 import { English, Text } from '@/src/i18n';
+import { thumb } from '@/src/utils/thumb';
 import { money } from '@/src/session';
 import { ORDER_COLORS, PAYMENT_LABEL, optionsText } from '@/src/orderStatus';
 
@@ -44,7 +45,7 @@ export default function AdminSellerData() {
             </View>
           ) : (
             <View style={[ui.card, { flexDirection: 'row', gap: 12 }]}>
-              {x.image_urls?.[0] ? <Image source={{ uri: x.image_urls[0] }} style={{ width: 56, height: 56, borderRadius: 10 }} contentFit="cover" /> : null}
+              {x.image_urls?.[0] ? <Image source={{ uri: thumb(x.image_urls[0], 200) }} style={{ width: 56, height: 56, borderRadius: 10 }} contentFit="cover" /> : null}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={ui.cardTitle} numberOfLines={2}>{x.title}</Text>
                 <Text style={ui.sub}>{money(x.price, list.extra?.currency)} · MOQ {x.min_quantity}{x.stock_qty == null ? '' : ` · ${x.stock_qty} in stock`}</Text>

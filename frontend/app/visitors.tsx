@@ -1,11 +1,13 @@
 import React, { useCallback, useState } from 'react';
-import { View, Pressable, FlatList, ActivityIndicator, Linking, RefreshControl } from 'react-native';
+import { View, Pressable, FlatList, Linking, RefreshControl } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
+import { SkeletonRows } from '@/src/components/ui';
 
 function timeAgo(iso: string) {
   const t = new Date(iso).getTime();
@@ -27,12 +29,11 @@ function initials(name: string) {
 export default function Visitors() {
   useThemeMode();
   const router = useRouter();
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<any[]>(() => peek('/visitors') || []);
+  const [loading, setLoading] = useState(() => !peek('/visitors'));
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       const r = await api('/visitors');
       setItems(r as any[]);
@@ -75,7 +76,7 @@ export default function Visitors() {
       </View>
 
       {loading ? (
-        <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={theme.color.brand} /></View>
+        <View style={{ padding: 16 }}><SkeletonRows count={4} /></View>
       ) : items.length === 0 ? (
         <View style={styles.empty}>
           <Ionicons name="people-outline" size={48} color={theme.color.onSurfaceMuted} />

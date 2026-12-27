@@ -8,16 +8,18 @@ import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { publicShopOriginDisplay } from '@/src/config';
 import { money, useRole } from '@/src/session';
-import { MenuRow, ThemeButton } from '@/src/components/ui';
+import { peek } from '@/src/api/cache';
+import { MenuRow, SkeletonRows, ThemeButton } from '@/src/components/ui';
 
 export default function Home() {
   useThemeMode();
   const router = useRouter();
   const role = useRole();
-  const [me, setMe] = useState<any>(null);
-  const [recent, setRecent] = useState<any[]>([]);
-  const [pendingCount, setPendingCount] = useState(0);
-  const [lowStock, setLowStock] = useState(0);
+  const [me, setMe] = useState<any>(() => peek('/me') || null);
+  // Null until known: "No orders yet" shouldn't flash at someone who has orders.
+  const [recent, setRecent] = useState<any[] | null>(() => peek('/orders?limit=3')?.items || null);
+  const [pendingCount, setPendingCount] = useState<number | null>(() => peek('/orders?status=Pending&limit=1')?.total ?? null);
+  const [lowStock, setLowStock] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [criticalBanner, setCriticalBanner] = useState<any>(null);
@@ -66,7 +68,7 @@ export default function Home() {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
             <Text style={styles.hello}>Hello,</Text>
-            <Text raw style={styles.shopName} testID="home-shop-name">{me?.shop?.title || me?.handle || 'your shop'}</Text>
+            <Text raw style={styles.shopName} testID="home-shop-name">{me ? me.shop?.title || me.handle || 'your shop' : ' '}</Text>
             <Text style={styles.handleLine}>{publicShopOriginDisplay()}/{me?.handle || '—'}</Text>
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -118,11 +120,11 @@ export default function Home() {
         <View style={styles.statsRow}>
           <View style={[styles.statCard, { marginRight: 8 }]}>
             <Text style={styles.statLabel}>Pending orders</Text>
-            <Text style={styles.statValue} testID="home-pending-count">{pendingCount}</Text>
+            <Text style={styles.statValue} testID="home-pending-count">{pendingCount ?? '–'}</Text>
           </View>
           <View style={[styles.statCard, { marginLeft: 8 }]}>
             <Text style={styles.statLabel}>Low / out of stock</Text>
-            <Text style={styles.statValue}>{lowStock}</Text>
+            <Text style={styles.statValue}>{lowStock ?? '–'}</Text>
           </View>
         </View>
 
@@ -142,7 +144,7 @@ export default function Home() {
         )}
 
         <Text style={styles.section}>Recent orders</Text>
-        {recent.length === 0 ? (
+        {!recent ? <SkeletonRows count={2} /> : recent.length === 0 ? (
           <View style={styles.empty}><Text style={{ color: theme.color.onSurfaceMuted }}>No orders yet. Share your shop link to start receiving orders.</Text></View>
         ) : recent.map(o => (
           <Pressable key={o.id} testID={`home-order-${o.id}`} style={styles.orderRow} onPress={() => router.push({ pathname: '/order/[id]', params: { id: o.id } })}>

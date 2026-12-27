@@ -7,13 +7,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { api } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
+import { SkeletonRows } from '@/src/components/ui';
 import { confirmAction } from '@/src/utils/alert';
 
 export default function Groups() {
   useThemeMode();
   const router = useRouter();
   const [name, setName] = useState('');
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<any[] | null>(() => peek('/groups') || null);
 
   const load = useCallback(async () => {
     const r: any = await api('/groups');
@@ -54,7 +56,7 @@ export default function Groups() {
         data={items}
         keyExtractor={i => i.id}
         contentContainerStyle={{ paddingHorizontal: 20 }}
-        ListEmptyComponent={<Text style={{ color: theme.color.onSurfaceMuted, padding: 8 }}>No groups yet. Create one to organize your catalog.</Text>}
+        ListEmptyComponent={!items ? <SkeletonRows count={3} /> : <Text style={{ color: theme.color.onSurfaceMuted, padding: 8 }}>No groups yet. Create one to organize your catalog.</Text>}
         renderItem={({ item }) => (
           <View style={styles.row}>
             <Ionicons name="folder-outline" size={20} color={theme.color.brand} />

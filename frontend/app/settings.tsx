@@ -8,6 +8,7 @@ import { Image } from 'expo-image';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api, clearToken } from '@/src/api/client';
 import { MenuRow, ThemePicker } from '@/src/components/ui';
+import { peek } from '@/src/api/cache';
 import { useRole } from '@/src/session';
 import { unregisterPush } from '@/src/push';
 
@@ -15,8 +16,8 @@ export default function Settings() {
   useThemeMode();
   const router = useRouter();
   const role = useRole();
-  const [me, setMe] = useState<any>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [me, setMe] = useState<any>(() => peek('/me') || null);
+  const [unreadCount, setUnreadCount] = useState(() => peek('/notifications')?.unread_count || 0);
 
   const load = useCallback(async () => {
     const [m, n]: any = await Promise.all([api('/me'), api('/notifications')]);

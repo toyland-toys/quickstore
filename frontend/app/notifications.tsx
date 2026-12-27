@@ -1,11 +1,13 @@
 import React, { useCallback, useState } from 'react';
-import { View, Pressable, FlatList, ActivityIndicator } from 'react-native';
+import { View, Pressable, FlatList } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
+import { SkeletonRows } from '@/src/components/ui';
 import { notify } from '@/src/utils/alert';
 
 function timeAgo(iso?: string) {
@@ -26,11 +28,10 @@ function timeAgo(iso?: string) {
 export default function Notifications() {
   useThemeMode();
   const router = useRouter();
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<any[]>(() => peek('/notifications')?.notifications || []);
+  const [loading, setLoading] = useState(() => !peek('/notifications'));
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       const res: any = await api('/notifications');
       setItems(res.notifications);
@@ -60,7 +61,7 @@ export default function Notifications() {
       </View>
 
       {loading ? (
-        <ActivityIndicator color={theme.color.brand} style={{ marginTop: 20 }} />
+        <View style={{ padding: 16 }}><SkeletonRows count={4} /></View>
       ) : (
         <FlatList
           data={items}

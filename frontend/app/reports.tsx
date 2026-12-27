@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { peek } from '@/src/api/cache';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { Chips, Screen, ui } from '@/src/components/ui';
@@ -38,10 +39,14 @@ export default function Reports() {
   const [data, setData] = useState<any>(null);
   const [picked, setPicked] = useState<number | null>(null);
 
+  const newest = React.useRef(0);
   const load = React.useCallback(async (a: string, b: string) => {
-    setData(null); setPicked(null);
+    const path = `/reports/sales?date_from=${a}&date_to=${b}&tz_offset=${-new Date().getTimezoneOffset()}`;
+    const mine = ++newest.current;
+    setData(peek(path) || null); setPicked(null);
     try {
-      setData(await api(`/reports/sales?date_from=${a}&date_to=${b}&tz_offset=${-new Date().getTimezoneOffset()}`));
+      const r = await api(path);
+      if (mine === newest.current) setData(r);
     } catch (e: any) { notify('Could not load the report', e.message); }
   }, []);
   React.useEffect(() => { load(daysAgo(29), daysAgo(0)); }, [load]);

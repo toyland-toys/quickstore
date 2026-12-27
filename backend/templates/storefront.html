@@ -269,7 +269,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
 <header class="banner">
   <div class="container inner">
     <div class="shop-id">
-      {% if shop.logo_url %}<img class="shop-logo" src="{{ shop.logo_url }}" alt="" />{% endif %}
+      {% if shop.logo_url %}<img class="shop-logo" src="{{ shop.logo_url|thumb(200) }}" alt="" />{% endif %}
       <div>
         <h1 class="shop-title">{{ shop.title or seller.handle }}</h1>
         {% if shop.tagline %}<p class="shop-tag">{{ shop.tagline }}</p>{% endif %}
@@ -322,7 +322,7 @@ body.gate-locked .gate{opacity:1;pointer-events:auto;transform:translate(-50%,-5
     {% for p in products %}
     <article class="card" data-id="{{ p.id }}" data-group="{{ p.group_id or '' }}" data-title-lc="{{ (p.title or '')|lower }}" data-desc-lc="{{ (p.description or '')|lower }}">
       <div class="ph">
-        {% if p.image_urls and p.image_urls[0] %}<img loading="lazy" src="{{ p.image_urls[0] }}" alt="{{ p.title|e }}" />{% else %}<span>{{ t('No image') }}</span>{% endif %}
+        {% if p.image_urls and p.image_urls[0] %}<img loading="lazy" src="{{ p.image_urls[0]|thumb(400) }}" alt="{{ p.title|e }}" />{% else %}<span>{{ t('No image') }}</span>{% endif %}
         {% if p.image_urls and p.image_urls|length > 1 %}<span class="count">+{{ p.image_urls|length - 1 }}</span>{% endif %}
       </div>
       <div class="body">
@@ -498,6 +498,8 @@ const INITIAL_PRODUCT_ID = {{ (shared_product.id if shared_product else none)|to
 // Anything typed by a seller or buyer must go through this before innerHTML.
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 
+const thumb = u => u.includes('/api/images?key=') ? u+'&w=200' : u;
+
 // ----- Share -----
 const SHOP_URL = {{ shop_url|tojson }};
 function catalogShareUrl(){ return SHOP_URL; }
@@ -617,7 +619,7 @@ function renderCart(){
     const short = [...new Set(items.map(i=>i.id))].map(id=>PRODS_BY_ID[id]).filter(p=>qtyOf(cart,p.id) < p.min_quantity);
     body.innerHTML = items.map(it =>
       '<div class="row">'
-      + (it.img ? '<img src="'+esc(it.img)+'" alt="">' : '<div class="ph2"></div>')
+      + (it.img ? '<img src="'+esc(thumb(it.img))+'" alt="">' : '<div class="ph2"></div>')
       + '<div class="info"><b>'+esc(it.title)+'</b>'+(optText(it.options)?'<span>'+esc(optText(it.options))+'</span><br>':'')+'<span>'+esc(money(it.price))+' × '+it.qty+'</span></div>'
       + '<div class="qty"><button data-act="dec" data-line="'+it.i+'" type="button" aria-label="'+esc(T('Less'))+'">−</button><span class="n">'+it.qty+'</span><button data-act="inc" data-line="'+it.i+'" type="button" aria-label="'+esc(T('More'))+'">+</button></div>'
       + '</div>'
@@ -775,7 +777,7 @@ function openPdp(id){
   const imgs = p.image_urls && p.image_urls.length ? p.image_urls : [''];
   track.innerHTML = imgs.map(u => '<div class="carousel-slide">'+(u?'<img src="'+esc(u)+'" alt="" draggable="false">':'<div style="background:var(--soft);width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--mute)">'+esc(T('No image'))+'</div>')+'</div>').join('');
   dots.innerHTML = imgs.map((_,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button" aria-label="'+(i+1)+'"></button>').join('');
-  strip.innerHTML = imgs.length > 1 ? imgs.map((u,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button">'+(u?'<img src="'+esc(u)+'" alt="">':'')+'</button>').join('') : '';
+  strip.innerHTML = imgs.length > 1 ? imgs.map((u,i)=>'<button class="'+(i===0?'on':'')+'" data-i="'+i+'" type="button">'+(u?'<img src="'+esc(thumb(u))+'" alt="">':'')+'</button>').join('') : '';
   strip.style.display = imgs.length > 1 ? '' : 'none';
   const prevBtn = document.getElementById('car-prev');
   const nextBtn = document.getElementById('car-next');

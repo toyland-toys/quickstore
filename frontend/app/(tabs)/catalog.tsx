@@ -1,5 +1,5 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { View, Pressable, FlatList, TextInput, ActivityIndicator, Modal } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { View, Pressable, FlatList, TextInput, Modal } from 'react-native';
 import { Text, useT } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -9,11 +9,12 @@ import { theme, STATUS_COLORS, STATUS_OPTIONS, themed, useThemeMode } from '@/sr
 import { api } from '@/src/api/client';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
-import { ui } from '@/src/components/ui';
+import { PagedList, ui, usePagedList } from '@/src/components/ui';
+import { peek } from '@/src/api/cache';
+import { thumb } from '@/src/utils/thumb';
 import { currencySymbol, money, useRole } from '@/src/session';
 import { notify } from '@/src/utils/alert';
 
-const PAGE_SIZE = 30;
 const STOCK_STATUSES = ['Available', 'Limited stock', 'Out of stock'];
 
 export default function Catalog() {
@@ -21,14 +22,9 @@ export default function Catalog() {
   const router = useRouter();
   const role = useRole();
   const t = useT();
-  const [items, setItems] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [groups, setGroups] = useState<any[]>([]);
+  const [groups, setGroups] = useState<any[]>(() => peek('/groups') || []);
   const [activeGroup, setActiveGroup] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const newest = useRef(0);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [stockStatus, setStockStatus] = useState<string | null>(null);
@@ -40,40 +36,13 @@ export default function Catalog() {
   const [appliedMinPrice, setAppliedMinPrice] = useState('');
   const [appliedMaxPrice, setAppliedMaxPrice] = useState('');
 
-  const buildParams = useCallback((offset: number) => {
-    const params = new URLSearchParams();
-    if (activeGroup) params.set('group_id', activeGroup);
-    if (q) params.set('q', q);
-    if (appliedStockStatus) params.set('status', appliedStockStatus);
-    if (appliedMinPrice) params.set('min_price', appliedMinPrice);
-    if (appliedMaxPrice) params.set('max_price', appliedMaxPrice);
-    params.set('limit', String(PAGE_SIZE));
-    params.set('offset', String(offset));
-    return params;
-  }, [activeGroup, q, appliedStockStatus, appliedMinPrice, appliedMaxPrice]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const mine = ++newest.current;
-    try {
-      const [g, p]: any = await Promise.all([api('/groups'), api(`/products?${buildParams(0)}`)]);
-      if (mine !== newest.current) return; // a later search has already gone out
-      setGroups(g);
-      setItems(p.items);
-      setTotal(p.total);
-    } finally { setLoading(false); }
-  }, [buildParams]);
-
-  useFocusEffect(useCallback(() => { load(); }, [load]));
-
-  const loadMore = async () => {
-    if (loadingMore || items.length >= total) return;
-    setLoadingMore(true);
-    try {
-      const p: any = await api(`/products?${buildParams(items.length)}`);
-      setItems((cur) => [...cur, ...p.items]);
-    } finally { setLoadingMore(false); }
-  };
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({
+    group_id: activeGroup, q: q.trim(), status: appliedStockStatus, min_price: appliedMinPrice, max_price: appliedMaxPrice,
+  })) if (value) params.set(key, value);
+  // With no filters this is CATALOG_PATH, which app/(tabs)/_layout.tsx fetches ahead.
+  const list = usePagedList(`/products?${params}`, api);
+  useFocusEffect(useCallback(() => { api('/groups').then(setGroups).catch(() => {}); }, []));
 
   // Staff can't open the product form, so a tap lets them set stock instead.
   const [stockFor, setStockFor] = useState<any>(null);
@@ -83,7 +52,7 @@ export default function Catalog() {
     try {
       await api(`/products/${stockFor.id}/stock`, { method: 'PUT', body: { stock_qty: draft ? Number(draft) : null, status: stockFor.status } });
       setStockFor(null);
-      load();
+      list.reload();
     } catch (e: any) { notify('Save failed', e.message); }
   };
 
@@ -120,7 +89,6 @@ export default function Catalog() {
               value={q}
               onChangeText={setQ}
               returnKeyType="search"
-              onSubmitEditing={load}
             />
           </View>
           <Pressable testID="catalog-filters-btn" onPress={() => setFiltersOpen(true)} style={styles.filterBtn}>
@@ -148,50 +116,40 @@ export default function Catalog() {
         />
       </View>
 
-      {!loading ? <Text style={styles.resultCount}>{total} product{total === 1 ? '' : 's'}</Text> : null}
-
-      {loading ? (
-        <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator color={theme.color.brand} /></View>
-      ) : items.length === 0 ? (
-        <View style={styles.empty}>
-          <Ionicons name="cube-outline" size={48} color={theme.color.onSurfaceMuted} />
-          <Text style={styles.emptyTitle}>{total === 0 && activeFilterCount === 0 && !q ? 'Your catalog is empty' : 'No products match these filters'}</Text>
-          <Text style={styles.emptySub}>
-            {total === 0 && activeFilterCount === 0 && !q ? 'Tap the + button below to add your first product.' : 'Try adjusting your search or filters.'}
-          </Text>
-        </View>
-      ) : (
-        <FlatList
-          data={items}
-          keyExtractor={i => i.id}
-          contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
-          onEndReachedThreshold={0.4}
-          onEndReached={loadMore}
-          ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.color.brand} style={{ marginVertical: 16 }} /> : null}
-          renderItem={({ item }) => {
-            const col = STATUS_COLORS[item.status] || theme.color.grey;
-            return (
-              <Pressable testID={`product-row-${item.id}`} onPress={() => (role === 'staff' ? setStockFor({ ...item, draft: item.stock_qty == null ? '' : String(item.stock_qty) }) : router.push(`/product/${item.id}`))} style={styles.row}>
-                {item.image_urls?.[0] ? (
-                  <Image source={{ uri: item.image_urls[0] }} style={styles.thumb} contentFit="cover" />
-                ) : (
-                  <View style={[styles.thumb, { backgroundColor: theme.color.surfaceTertiary, alignItems: 'center', justifyContent: 'center' }]}>
-                    <Ionicons name="image-outline" size={22} color={theme.color.onSurfaceMuted} />
-                  </View>
-                )}
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text raw style={{ fontWeight: '600', fontSize: 15 }} numberOfLines={1}>{item.title}</Text>
-                  <Text style={{ color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 }}>{money(item.price)} · MOQ {item.min_quantity}{item.stock_qty == null ? '' : ` · ${t(`${item.stock_qty} in stock`)}`}</Text>
-                  <View style={[styles.badge, { backgroundColor: col.bg, marginTop: 6 }]}>
-                    <Text style={{ color: col.fg, fontSize: 11, fontWeight: '700' }}>{item.status}</Text>
-                  </View>
+      <PagedList
+        list={list} noun="product" picture
+        empty={(
+          <View style={styles.empty}>
+            <Ionicons name="cube-outline" size={48} color={theme.color.onSurfaceMuted} />
+            <Text style={styles.emptyTitle}>{activeFilterCount === 0 && !q && !activeGroup ? 'Your catalog is empty' : 'No products match these filters'}</Text>
+            <Text style={styles.emptySub}>
+              {activeFilterCount === 0 && !q && !activeGroup ? 'Tap the + button below to add your first product.' : 'Try adjusting your search or filters.'}
+            </Text>
+          </View>
+        )}
+        renderItem={(item) => {
+          const col = STATUS_COLORS[item.status] || theme.color.grey;
+          return (
+            <Pressable testID={`product-row-${item.id}`} onPress={() => (role === 'staff' ? setStockFor({ ...item, draft: item.stock_qty == null ? '' : String(item.stock_qty) }) : router.push(`/product/${item.id}`))} style={styles.row}>
+              {item.image_urls?.[0] ? (
+                <Image source={{ uri: thumb(item.image_urls[0], 200) }} style={styles.thumb} contentFit="cover" />
+              ) : (
+                <View style={[styles.thumb, { backgroundColor: theme.color.surfaceTertiary, alignItems: 'center', justifyContent: 'center' }]}>
+                  <Ionicons name="image-outline" size={22} color={theme.color.onSurfaceMuted} />
                 </View>
-                <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
-              </Pressable>
-            );
-          }}
-        />
-      )}
+              )}
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text raw style={{ fontWeight: '600', fontSize: 15 }} numberOfLines={1}>{item.title}</Text>
+                <Text style={{ color: theme.color.onSurfaceMuted, fontSize: 12, marginTop: 2 }}>{money(item.price)} · MOQ {item.min_quantity}{item.stock_qty == null ? '' : ` · ${t(`${item.stock_qty} in stock`)}`}</Text>
+                <View style={[styles.badge, { backgroundColor: col.bg, marginTop: 6 }]}>
+                  <Text style={{ color: col.fg, fontSize: 11, fontWeight: '700' }}>{item.status}</Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.color.onSurfaceMuted} />
+            </Pressable>
+          );
+        }}
+      />
 
       {role === 'staff' ? null : (
         <Pressable testID="catalog-fab" accessibilityLabel="Add product" onPress={() => router.push('/product/new')} style={styles.fab}>
@@ -269,7 +227,6 @@ const styles = themed(() => ({
   chip: { height: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: theme.color.surfaceTertiary, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   chipActive: { backgroundColor: theme.color.brand },
   chipText: { color: theme.color.onSurface, fontSize: 13, fontWeight: '600' },
-  resultCount: { color: theme.color.onSurfaceMuted, fontSize: 12, paddingHorizontal: 20, marginBottom: 4 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.color.surfaceSecondary, borderRadius: 16, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: theme.color.border },
   thumb: { width: 64, height: 64, borderRadius: 12 },
   badge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
