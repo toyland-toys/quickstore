@@ -32,7 +32,7 @@ export default function OtpScreen() {
       else router.replace('/(tabs)');
     } catch (e: any) {
       const msg = (e?.message || '').toLowerCase();
-      if (msg.includes('invalid otp')) setErr('Wrong code. Try 123456 (DEV mode).');
+      if (msg.includes('invalid otp')) setErr('Wrong code. Check it and try again.');
       else if (msg.includes('internal') || msg.includes('500')) setErr('Server error. Please try again in a moment.');
       else setErr(e.message || 'Verification failed');
     } finally {

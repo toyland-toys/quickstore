@@ -378,7 +378,7 @@ RESERVED_HANDLES = {
     "admin-activity", "admin-languages", "admin-logins", "admin-revenue", "admin-seller-data", "admin-shops", "bulk-upload", "discounts", "language",
     "reports", "reviews", "shop-payments",
     # Pages of the public website (frontend/public/*.html).
-    "privacy", "terms", "faq", "help",
+    "privacy", "terms", "faq", "help", "delete-account",
     # Never served as a shop, to avoid confusion with the site itself.
     "api", "assets", "about", "contact", "login", "nowsell", "pricing", "www",
 }
@@ -573,6 +573,8 @@ async def request_otp(body: OtpRequest):
     mobile = body.mobile_number.strip()
     if not re.match(r"^\+?\d{7,15}$", mobile):
         raise HTTPException(400, "Invalid mobile number")
+    if mobile == demo_shop.MOBILE:  # has a fixed code (demo_shop.py), and there is no phone to text
+        return {"ok": True, "dev_mode": False}
     if settings["otp_provider"] == "dev":
         return {"ok": True, "dev_mode": True, "dev_code": DEV_OTP_CODE}
 
@@ -598,31 +600,39 @@ async def request_otp(body: OtpRequest):
     await asyncio.to_thread(send_otp_sms, mobile, code)
     return {"ok": True, "dev_mode": False}
 
-@api.post("/auth/verify-otp")
-async def verify_otp(body: OtpVerify):
-    settings = await get_settings()
-    mobile = body.mobile_number.strip()
+async def check_otp(mobile: str, code: str) -> None:
+    """Raises unless this is the code sent to this number. A code works once."""
     if not re.match(r"^\+?\d{7,15}$", mobile):
         raise HTTPException(400, "Invalid mobile number")
-    if settings["otp_provider"] == "dev":
-        if body.code != DEV_OTP_CODE:
+    if mobile == demo_shop.MOBILE:
+        await demo_shop.check_code(code)
+        return
+    if (await get_settings())["otp_provider"] == "dev":
+        if code != DEV_OTP_CODE:
             raise HTTPException(400, "Invalid OTP")
-    else:
-        record = await db.otp_codes.find_one({"mobile_number": mobile}, {"_id": 0})
-        if not record:
-            raise HTTPException(400, "No code requested for this number. Request a new one.")
-        if datetime.now(timezone.utc) > datetime.fromisoformat(record["expires_at"]):
-            await db.otp_codes.delete_one({"mobile_number": mobile})
-            raise HTTPException(400, "Code expired. Request a new one.")
-        if record.get("attempts", 0) >= config.OTP_MAX_ATTEMPTS:
-            await db.otp_codes.delete_one({"mobile_number": mobile})
-            raise HTTPException(400, "Too many wrong attempts. Request a new code.")
-        if not verify_pin_hash(body.code, record["code_hash"]):
-            await db.otp_codes.update_one({"mobile_number": mobile}, {"$inc": {"attempts": 1}})
-            raise HTTPException(400, "Invalid OTP")
+        return
+    record = await db.otp_codes.find_one({"mobile_number": mobile}, {"_id": 0})
+    if not record:
+        raise HTTPException(400, "No code requested for this number. Request a new one.")
+    if datetime.now(timezone.utc) > datetime.fromisoformat(record["expires_at"]):
         await db.otp_codes.delete_one({"mobile_number": mobile})
+        raise HTTPException(400, "Code expired. Request a new one.")
+    if record.get("attempts", 0) >= config.OTP_MAX_ATTEMPTS:
+        await db.otp_codes.delete_one({"mobile_number": mobile})
+        raise HTTPException(400, "Too many wrong attempts. Request a new code.")
+    if not verify_pin_hash(code, record["code_hash"]):
+        await db.otp_codes.update_one({"mobile_number": mobile}, {"$inc": {"attempts": 1}})
+        raise HTTPException(400, "Invalid OTP")
+    await db.otp_codes.delete_one({"mobile_number": mobile})
 
-    user = await db.users.find_one({"mobile_number": mobile}, {"_id": 0})
+@api.post("/auth/verify-otp")
+async def verify_otp(body: OtpVerify):
+    mobile = body.mobile_number.strip()
+    await check_otp(mobile, body.code)
+    if mobile == demo_shop.MOBILE:
+        user = await demo_shop.sign_in()
+    else:
+        user = await db.users.find_one({"mobile_number": mobile}, {"_id": 0})
     is_new = False
     if not user:
         user = {
@@ -1491,6 +1501,7 @@ async def _shop_context(request: Request, user: Dict[str, Any], shop: Dict[str, 
         "shop_url": _shop_url(request, user["handle"]),
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
         "preview": bool(user.get("prepared")),
+        "noindex": bool(user.get("prepared") or user.get("demo")),
         "shop": shop,
         "currency": commerce.currency_code(shop.get("currency")),
         "groups": groups,
@@ -1987,8 +1998,9 @@ async def _delete_seller_account(user: Dict[str, Any], images: bool = True) -> N
     await db.otp_codes.delete_one({"mobile_number": user["mobile_number"]})
     await db.users.delete_one({"id": seller_id})
 
-# Leaves out shops the team prepared that have no seller yet (prepared_shops.py).
-REAL_SELLERS = {"prepared": {"$ne": True}}
+# Leaves out shops the team prepared that have no seller yet (prepared_shops.py),
+# and the one for app store reviewers (demo_shop.py).
+REAL_SELLERS = {"prepared": {"$ne": True}, "demo": {"$ne": True}}
 
 def _seller_summary(user: Dict[str, Any], catalogue: Dict[str, Any]) -> Dict[str, Any]:
     plan_key = (user.get("subscription") or {}).get("plan", plans.FREE)
@@ -2914,6 +2926,7 @@ import site_pages  # noqa: E402,F401
 import languages  # noqa: E402,F401
 import prepared_shops  # noqa: E402,F401
 import plan_payments  # noqa: E402,F401
+import demo_shop  # noqa: E402,F401
 
 app.include_router(api)
 

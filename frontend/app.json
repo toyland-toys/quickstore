@@ -20,7 +20,14 @@
         "monochromeImage": "./assets/images/adaptive-icon-mono.png",
         "backgroundColor": "#FFFFFF"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -54,6 +61,14 @@
         "expo-local-authentication",
         {
           "faceIDPermission": "Unlock NowSell with Face ID instead of your PIN."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose photos for your products and shop.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ]
     ],

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete your account | NowSell</title>
+<meta name="description" content="Delete your NowSell seller account and its data from the web, without the app.">
+<link rel="canonical" href="https://nowsell.online/delete-account">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NowSell">
+<meta property="og:title" content="Delete your NowSell account">
+<meta property="og:description" content="Delete your NowSell seller account and its data from the web, without the app.">
+<meta property="og:url" content="https://nowsell.online/delete-account">
+<meta property="og:image" content="https://nowsell.online/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:wght@400..800&display=swap">
+<link rel="stylesheet" href="/site.css">
+<style>form[hidden]{display:none!important}form{max-width:420px;margin-top:28px;display:grid;gap:14px}label{font-weight:600;font-size:16px}input[type=tel],input[type=text]{width:100%;margin-top:6px;padding:12px 14px;font:inherit;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:inherit}.check{display:flex;gap:10px;font-weight:400;align-items:flex-start}.check input{width:20px;height:20px;margin-top:4px;flex:none}button.btn{border:0;font-family:inherit;cursor:pointer;justify-content:center}button:disabled{opacity:.6}.plain{background:none;border:0;padding:8px 0;font:inherit;color:var(--link);text-decoration:underline;cursor:pointer;justify-self:start}#say{font-weight:600}</style>
+</head>
+<body>
+<header><div class="in"><a class="logo" href="/"><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M4 13h26v13a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6z" fill="#cf3f29"/><path d="M6 2h22l4 9a5 5 0 0 1-10 1 5 5 0 0 1-10 0 5 5 0 0 1-10-1z" fill="#ffb92e"/><path d="M12 27v-8l10 8v-8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>NowSell</a><nav aria-label="Main"><a href="/help">Help</a><a href="/faq">FAQ</a><a href="/#pricing">Pricing</a><a href="/onboarding/phone">Log in</a></nav><a class="btn" href="/#download">Get started</a></div></header>
+<main><div class="in text">
+<h1>Delete your account</h1>
+<p class="lead">Delete your NowSell seller account and its data here. You don’t need the app.</p>
+<h2>What is deleted</h2>
+<p>Your account, shop page, products, photos, orders, discounts, reviews, visitor details and your team’s access, straight away. This can’t be undone, and we can’t bring it back.</p>
+<p>We keep records of payments you made to us and of support actions on the account, for our accounts and to resolve disputes. Copies in backups last until those backups expire. See our <a href="/privacy">privacy policy</a>.</p>
+<p>Want to keep your orders? In the app or at <a href="/onboarding/phone">nowsell.online</a>, open Sales report and download them first.</p>
+<h2>Delete it now</h2>
+<form id="ask"><label>Mobile number you sign in with<input id="mobile" type="tel" autocomplete="tel" placeholder="+919876543210" required></label><button class="btn" type="submit">Send me a code</button></form>
+<form id="confirm" hidden><p style="margin:0" id="sent"></p><label>6-digit code<input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label><label class="check"><input id="sure" type="checkbox" required><span>I understand that my shop and everything in it will be deleted for good.</span></label><button class="btn" type="submit">Delete my account</button><button class="plain" type="button" id="back">Use a different number</button></form>
+<p id="say" role="status" aria-live="polite"></p>
+<h2>No access to that phone?</h2>
+<p>Contact us below and we will delete the account after checking that it is yours. If you bought from a shop and want your order details removed, contact the shop or us.</p>
+
+<section class="contact" id="contact"><h2>Contact us</h2><p data-without="email whatsapp">In the NowSell app, open Settings, then Contact support.</p><p><a data-site="email" hidden></a></p><p><a data-site="whatsapp" hidden></a></p></section>
+</div></main>
+<footer><div class="in"><a href="/">Home</a><a href="/help">Help</a><a href="/faq">FAQ</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/delete-account">Delete account</a><a data-site="email" hidden></a><a data-site="whatsapp" hidden></a><span>© 2026 NowSell</span></div></footer>
+<script src="/site.js" defer></script>
+<script>
+const $ = id => document.getElementById(id);
+let mobile = '';
+const say = text => { $('say').textContent = text; };
+const post = async (path, body) => {
+  const r = await fetch('/api' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  if (!r) throw new Error('No connection. Try again.');
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof d.detail === 'string' ? (d.detail === 'Invalid OTP' ? 'That code is wrong. Check it and try again.' : d.detail) : 'Something went wrong. Try again.');
+  return d;
+};
+const run = (form, work) => form.addEventListener('submit', async e => {
+  e.preventDefault(); say('');
+  const button = form.querySelector('[type=submit]'); button.disabled = true;
+  try { await work(); } catch (err) { say(err.message); } finally { button.disabled = false; }
+});
+run($('ask'), async () => {
+  mobile = $('mobile').value.replace(/[\s().-]/g, '');
+  if (/^[6-9]\d{9}$/.test(mobile)) mobile = '+91' + mobile;
+  const d = await post('/auth/request-otp', { mobile_number: mobile });
+  $('sent').textContent = 'We sent a code to ' + mobile + '.' + (d.dev_code ? ' (Test mode: ' + d.dev_code + ')' : '');
+  $('ask').hidden = true; $('confirm').hidden = false; $('code').focus();
+});
+run($('confirm'), async () => {
+  await post('/account/delete', { mobile_number: mobile, code: $('code').value });
+  $('confirm').hidden = true; say('Your account and its data have been deleted.');
+});
+$('back').addEventListener('click', () => { $('confirm').hidden = true; $('ask').hidden = false; $('code').value = ''; $('sure').checked = false; say(''); });
+</script>
+</body>
+</html>

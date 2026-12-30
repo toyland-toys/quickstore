@@ -3,12 +3,12 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { api, uploadImage } from '@/src/api/client';
 
 /** Shared by every single-image picker (shop logo, storefront header image,
- * product photos) -- permission check, resize/convert to JPEG, presigned
+ * product photos) -- resize/convert to JPEG, presigned
  * upload. Returns the public URL, or null if the user cancelled or something
  * failed (the caller shows its own error via notify()). */
 export async function pickAndUploadImage(): Promise<string | null> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) throw new Error('Allow photo access to upload an image');
+  // The phone's own picker hands over only the photo that is chosen, so the app
+  // needs no permission to see the rest.
   const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.9 });
   if (res.canceled || !res.assets?.[0]) return null;
   const asset = res.assets[0];

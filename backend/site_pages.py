@@ -1,16 +1,20 @@
-"""What the public website reads from the backend: contact details, app links
-and the sitemap."""
+"""What the public website uses: contact details, app links, the sitemap, and
+deleting an account without the app."""
 
+import re
 from xml.sax.saxutils import escape
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import Response
+from pydantic import BaseModel
 
 import admin_tools
+import config
+import demo_shop
 import server as core
 from server import api
 
-PAGES = ("", "faq", "help", "privacy", "terms")
+PAGES = ("", "faq", "help", "privacy", "terms", "delete-account")
 MAX_SITEMAP_URLS = 45_000  # Google's limit is 50,000 per file
 
 
@@ -22,6 +26,30 @@ async def site_info():
         **admin_tools._site_settings(settings),
         "support_email": support["email"] or None, "support_whatsapp": support["whatsapp_number"] or None,
     }
+
+
+class DeleteAccountIn(BaseModel):
+    mobile_number: str
+    code: str
+
+
+@api.post("/account/delete")
+async def delete_account(body: DeleteAccountIn):
+    """For nowsell.online/delete-account, which the app stores ask for. The code
+    sent to the phone (POST /auth/request-otp) proves whose account it is."""
+    mobile = re.sub(r"[\s().-]", "", body.mobile_number)
+    test_codes = (await core.get_settings())["otp_provider"] == "dev"
+    if test_codes and config.IS_PRODUCTION and mobile != demo_shop.MOBILE:
+        # Everyone has the same code then, so it proves nothing.
+        raise HTTPException(503, "Deleting here isn't available right now. Contact us and we'll do it for you.")
+    await core.check_otp(mobile, body.code.strip())
+    user = await core.db.users.find_one({"mobile_number": mobile}, {"_id": 0})
+    if not user:
+        raise HTTPException(404, "There is no NowSell account with this number.")
+    if user.get("is_suspended"):
+        raise HTTPException(403, "This account is suspended. Contact us to have it deleted.")
+    await core._delete_seller_account(user)
+    return {"ok": True}
 
 
 @api.get("/sitemap.xml")

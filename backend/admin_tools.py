@@ -50,6 +50,8 @@ _ACTIONS = [
     (r"PUT /admin/logins/.+", "Changed an admin login"),
     (r"DELETE /admin/logins/.+", "Removed an admin login"),
     (r"PUT /admin/my-pin", "Changed their own admin PIN"),
+    (r"PUT /admin/demo-login", "Turned the reviewers' demo login on or off"),
+    (r"POST /admin/demo-login/reset", "Reset the demo shop"),
     (r"PUT /admin/settings", "Changed admin settings"),
     (r"PUT /admin/payment-settings", "Changed payment settings"),
     (r"PUT /admin/support-settings", "Changed support contact"),
@@ -85,7 +87,7 @@ _ACTIONS = [
 _LOGGED_VALUES = {
     "plan", "days", "suspended", "otp_provider", "order_sms_enabled", "text", "priority", "audience_type",
     "audience_plan", "name", "price_inr_year", "price_usd_year", "product_limit", "percent_off", "kind",
-    "app_store_url", "play_store_url", "role", "enabled", "language", "paused", "handle", "title", "mobile_number",
+    "app_store_url", "play_store_url", "role", "enabled", "on", "language", "paused", "handle", "title", "mobile_number",
     "paypal_sandbox",
 }
 

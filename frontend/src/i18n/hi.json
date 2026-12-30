@@ -509,6 +509,7 @@
  "With contact info": "नंबर वाले",
  "Wooden tractor": "लकड़ी का ट्रैक्टर",
  "Wrong PIN": "PIN गलत है",
+ "Wrong code. Check it and try again.": "कोड गलत है। जाँचकर दोबारा कोशिश करें।",
  "You already have a code called {0}": "{0} नाम का कोड पहले से है",
  "You can reach us directly at {0}.": "आप हमें सीधे {0} पर लिख सकते हैं।",
  "You have {0} of {1} in stock and this order needs {2}. Update the stock or cancel the order.": "{1} के {0} स्टॉक में हैं और इस ऑर्डर को {2} चाहिए। स्टॉक बदलें या ऑर्डर रद्द करें।",

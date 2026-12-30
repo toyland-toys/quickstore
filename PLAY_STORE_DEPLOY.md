@@ -73,31 +73,34 @@ npx eas build --platform android --profile production
 
 ## 3. Before you submit: things that will otherwise get you rejected or stuck in review
 
-### App access for reviewers
+### Signing in for reviewers
 
-Play reviewers must be able to actually sign into the app to review it.
-Your sign-in flow requires a phone number + OTP — reviewers can't receive a
-real SMS. Two options:
+Reviewers can't receive a code on a seller's phone, so give them the demo
+login. **Never switch the live server to test-mode codes for a review:** then
+one code opens every seller's account.
 
-- **Simplest**: before submitting, go to `/admin` → Settings and make sure
-  the OTP provider is set to **dev mode** (fixed code `123456` for any
-  phone number) for your submission, then in the Play Console "App access"
-  section provide a test phone number and note *"OTP code is always
-  123456"*. Switch back to Twilio/live SMS after the app is approved and
-  live, if you want.
-- Alternative: keep Twilio live, but give reviewers a specific real phone
-  number they can text-verify. More fragile — reviewers sometimes review
-  outside normal hours. Dev mode is the reliable option.
+1. In the admin panel open **Settings > Demo login for app store reviewers**
+   and turn it on. It makes a sample toy shop and shows a number and a code.
+2. In Play Console open **App content > App access**, choose that parts of the
+   app are restricted, and enter that number and code. Add: "Enter the mobile
+   number, tap continue, enter the code (no SMS is sent), then choose any 4-digit PIN."
+   In App Store Connect the same goes under **App Review Information**.
+3. Once the app is approved, turn it off. Turn it on for each later review and
+   send the new code.
+
+### Deleting an account (required)
+
+Google asks for a web page as well as the option in the app. In the Data safety
+form, give `https://nowsell.online/delete-account`. It only works with real SMS
+codes switched on (Admin > Settings); until then it asks sellers to contact you.
 
 ### Privacy policy (required)
 
 Play Console requires a **public, hosted privacy policy URL** before you can
 publish — not optional for an app that collects phone numbers and personal
 info, which this one does (seller phone/address, buyer name/mobile/address
-in orders). Host a real page at e.g. `https://nowsell.online/privacy` and
-link it in the store listing. I can draft the text for you if you want —
-just ask; a privacy policy carries legal weight so I'd rather write it
-deliberately with you than hand you boilerplate unasked.
+in orders). Ours is at `https://nowsell.online/privacy`: link it in the store
+listing, and have a lawyer check it.
 
 ### Data Safety form
 
@@ -108,8 +111,8 @@ Based on what this app actually does:
 - **Shared with third parties**: Twilio (SMS delivery, if live mode is on),
   your cloud storage provider (uploaded images).
 - **Purpose**: account management, order fulfillment, app functionality.
-- Not collected: financial/payment info (no in-app purchase is wired up
-  yet — see `SUBSCRIPTIONS.md`), precise location (Maps links are just
+- Payments: none are taken in the app. Plans are paid for on the website only
+  (see `SUBSCRIPTIONS.md`). Not collected: card details, precise location (Maps links are just
   seller-entered URLs, not device location access).
 
 Answer this honestly based on your actual setup at submission time — it's a
@@ -134,7 +137,7 @@ you don't want here.
 ## 4. New developer accounts: closed testing requirement
 
 Since late 2023, Google requires **new personal Play Console accounts** to
-run a **closed test with at least 20 opted-in testers, for 14 continuous
+run a **closed test with at least 12 opted-in testers, for 14 continuous
 days**, before they can publish to Production for most app categories. If
 your account is new, budget for this — it's not optional and can't be
 skipped by paying more or asking support, in most cases.
@@ -144,7 +147,7 @@ Practically:
    wait) — upload the `.aab`, add yourself and a few people as testers via
    email, verify the app actually installs and works end to end on a real
    device.
-2. Once that's solid, create a **Closed testing** track, get 20+ testers
+2. Once that's solid, create a **Closed testing** track, get 12 or more testers (a few extra, in case some leave)
    opted in (a Google Group or an email list works for managing testers),
    and leave it running for 14 days.
 3. After that period, Play Console unlocks the option to promote to
@@ -201,8 +204,8 @@ Required before Play Console will let you publish:
 ## Summary of what's left for you to actually do
 
 1. `cd frontend && npx eas login && npx eas build:configure --platform android` (one-time).
-2. Set OTP to dev mode for review, or arrange a real test number.
-3. Write/host a privacy policy.
+2. Turn on real SMS codes, then the demo login, in Admin > Settings.
+3. Have the privacy policy checked.
 4. `npx eas build --platform android --profile production` → wait for the `.aab`.
 5. Create the Play Console app, fill the store listing, screenshots, data safety, content rating.
 6. Internal testing release first → closed testing (if your account requires it) → production.

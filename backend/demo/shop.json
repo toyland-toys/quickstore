@@ -1,0 +1,27 @@
+{
+ "shop": {
+  "title": "Demo Toy Shop", "tagline": "A sample shop for trying NowSell", "bg_color": "#2F6F73", "currency": "INR",
+  "about": "This is a demonstration shop. Its products are made up and orders placed here are not delivered.",
+  "address": "12 Sample Street, Demo Nagar"
+ },
+ "groups": ["Building and stacking", "Vehicles", "Play and music"],
+ "products": [
+  {"title": "Rainbow stacking rings", "group": "Building and stacking", "price": 449, "compare_at_price": 599, "stock_qty": 40, "description": "Five smooth rings on a wooden post. For learning sizes and colours.", "photos": ["rings", "rings-2"]},
+  {"title": "Wooden train with carriage", "group": "Vehicles", "price": 899, "stock_qty": 18, "description": "An engine and an open carriage with three loose balls.", "photos": ["train", "train-2"]},
+  {"title": "Building blocks, set of 8", "group": "Building and stacking", "price": 549, "min_quantity": 2, "stock_qty": 60, "description": "Eight large cubes with rounded edges.", "photos": ["blocks"]},
+  {"title": "Space rocket", "group": "Vehicles", "price": 649, "stock_qty": 7, "description": "A chunky rocket with three fins, so it stands by itself.", "photos": ["rocket"]},
+  {"title": "Rainbow arches", "group": "Building and stacking", "price": 749, "compare_at_price": 899, "stock_qty": 25, "description": "Five nesting arches that make bridges, tunnels and cradles.", "photos": ["rainbow", "rainbow-2"]},
+  {"title": "Little wooden car", "group": "Vehicles", "price": 349, "stock_qty": 50, "options": [{"name": "Color", "values": ["Teal", "Red", "Yellow"]}], "description": "Fits a small hand and rolls well.", "photos": ["car", "car-2"]},
+  {"title": "Xylophone with beater", "group": "Play and music", "price": 799, "stock_qty": 15, "description": "Seven bright bars on a wooden frame.", "photos": ["xylophone"]},
+  {"title": "Bowling set", "group": "Play and music", "price": 999, "stock_qty": 12, "description": "Six pins and two balls, for indoors or outdoors.", "photos": ["bowling"]},
+  {"title": "Counting abacus", "group": "Building and stacking", "price": 599, "stock_qty": 30, "description": "Fifty beads on five rows for counting and sums.", "photos": ["abacus"]},
+  {"title": "Spinning tops, set of 3", "group": "Play and music", "price": 249, "stock_qty": 80, "options": [{"name": "Size", "values": ["Small", "Large"]}], "description": "Balanced tops that are easy to spin.", "photos": ["tops"]},
+  {"title": "Sailing boat", "group": "Vehicles", "price": 499, "stock_qty": 0, "description": "A blue boat with two sails.", "photos": ["boat"]},
+  {"title": "Soft play balls, set of 6", "group": "Play and music", "price": 399, "stock_qty": 45, "description": "Six balls in different sizes and colours.", "photos": ["balls"]}
+ ],
+ "orders": [
+  {"name": "Sample Buyer One", "mobile": "+910000000011", "address": "1 Example Road, Demo Nagar", "items": [[1, 1], [2, 2]], "status": "Pending", "hours_ago": 2},
+  {"name": "Sample Buyer Two", "mobile": "+910000000012", "address": "2 Example Road, Demo Nagar", "items": [[4, 1]], "status": "Accepted", "hours_ago": 20},
+  {"name": "Sample Buyer Three", "mobile": "+910000000013", "address": "3 Example Road, Demo Nagar", "items": [[0, 2], [9, 4]], "status": "Delivered", "hours_ago": 72}
+ ]
+}

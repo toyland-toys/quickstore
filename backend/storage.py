@@ -67,6 +67,10 @@ class Storage(ABC):
     name: str
 
     @abstractmethod
+    def write(self, key: str, data: bytes, content_type: str = "") -> None:
+        """Store bytes the server itself has."""
+
+    @abstractmethod
     def presign_put(self, key: str, content_type: str) -> str:
         """Return a URL the client may PUT raw bytes to."""
 
@@ -237,6 +241,10 @@ class S3Storage(Storage):
             Params={"Bucket": self.bucket, "Key": key, "ContentType": content_type},
             ExpiresIn=config.UPLOAD_URL_TTL,
         )
+
+    def write(self, key: str, data: bytes, content_type: str = "") -> None:
+        validate_key(key)
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type or "application/octet-stream")
 
     def presign_get(self, key: str, expires_in: int = 3600) -> str:
         validate_key(key)

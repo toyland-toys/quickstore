@@ -9,7 +9,7 @@ import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { setAdminPin } from '@/src/api/client';
 import { adminApi, useAdmin } from '@/src/api/admin';
-import { notify } from '@/src/utils/alert';
+import { confirmAction, notify } from '@/src/utils/alert';
 
 export default function AdminSettings() {
   useThemeMode();
@@ -28,6 +28,9 @@ export default function AdminSettings() {
   const [playStore, setPlayStore] = useState('');
   const [savingLinks, setSavingLinks] = useState(false);
 
+  const [demo, setDemo] = useState<any>(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -36,6 +39,7 @@ export default function AdminSettings() {
         adminApi<{ whatsapp_number: string; email: string }>('/admin/support-settings'),
         adminApi<{ app_store_url: string | null; play_store_url: string | null }>('/admin/site-settings'),
       ]);
+      setDemo(await adminApi('/admin/demo-login'));
       setOrderSms(s.order_sms_enabled);
       setAppStore(site.app_store_url || '');
       setPlayStore(site.play_store_url || '');
@@ -75,6 +79,11 @@ export default function AdminSettings() {
       await adminApi('/admin/settings', { method: 'PUT', body: { order_sms_enabled: value } });
       setOrderSms(value);
     } catch (e: any) { notify('Could not change order texts', e.message); }
+  };
+
+  const changeDemo = async (path: string, method: string, body?: any) => {
+    setDemoBusy(true);
+    try { setDemo(await adminApi(`/admin/demo-login${path}`, { method, body })); } catch (e: any) { notify('Could not change the demo login', e.message); } finally { setDemoBusy(false); }
   };
 
   const saveLinks = async () => {
@@ -165,6 +174,23 @@ export default function AdminSettings() {
               value={supportEmail} onChangeText={setSupportEmail} autoCapitalize="none" keyboardType="email-address"
             />
             <PrimaryButton testID="admin-support-save-btn" title="Save support contact" onPress={saveSupportContact} loading={savingSupport} />
+
+            <View style={{ height: 24 }} />
+            <Text style={styles.heading}>Demo login for app store reviewers</Text>
+            <Text style={styles.cardSub}>Opens a sample toy shop and nothing else. Turn it on before you submit the app, and off once it is approved. Each time you turn it on, the code changes.</Text>
+            <View style={{ height: 12 }} />
+            <View style={styles.card}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>{demo?.on ? 'On' : 'Off'}</Text>
+                {demo?.on ? <Text testID="demo-details" selectable style={[styles.cardSub, { fontSize: 14, color: theme.color.onSurface }]}>{`Mobile number: ${demo.mobile_number}\nCode: ${demo.code}\nPIN: choose any 4 digits`}</Text> : null}
+              </View>
+              <Switch testID="demo-toggle" accessibilityLabel="Demo login" value={!!demo?.on} disabled={demoBusy} onValueChange={on => { changeDemo('', 'PUT', { on }); }} />
+            </View>
+            {demo?.ready ? (
+              <Pressable testID="demo-reset" disabled={demoBusy} style={{ paddingVertical: 12 }} onPress={() => confirmAction('Reset the demo shop?', 'It goes back to the sample products and orders it started with.', { text: 'Reset', onPress: () => { changeDemo('/reset', 'POST'); } })}>
+                <Text style={{ color: theme.color.brand, fontWeight: '700' }}>{demoBusy ? 'Working…' : 'Reset demo shop'}</Text>
+              </Pressable>
+            ) : null}
 
             <View style={{ height: 24 }} />
             <Text style={styles.heading}>App download links (shown on the website)</Text>
