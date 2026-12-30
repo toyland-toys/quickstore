@@ -29,7 +29,7 @@ async def sitemap(request: Request):
     """The website, every open shop and its products."""
     base = core._public_base(request)
     urls = [f"{base}/{page}" for page in PAGES]
-    async for user in core.db.users.find({"handle": {"$type": "string"}}, {"_id": 0}):
+    async for user in core.db.users.find({"handle": {"$type": "string"}, **core.REAL_SELLERS}, {"_id": 0}):
         if len(urls) >= MAX_SITEMAP_URLS:
             break
         if not core._storefront_open(user):

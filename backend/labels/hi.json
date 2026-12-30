@@ -677,5 +677,8 @@
  "Too many tries. Use your PIN.": "बहुत बार कोशिश हो गई। अपना PIN लिखें।",
  "Unlock with fingerprint or face": "फ़िंगरप्रिंट या चेहरे से खोलें",
  "Your PIN still works too": "आपका PIN भी चलता रहेगा",
- "Add a fingerprint or Face ID in your phone's settings first": "पहले फ़ोन की सेटिंग में फ़िंगरप्रिंट या Face ID जोड़ें"
+ "Add a fingerprint or Face ID in your phone's settings first": "पहले फ़ोन की सेटिंग में फ़िंगरप्रिंट या Face ID जोड़ें",
+ "Preview only. This shop is not open yet, so it is not taking orders.": "यह सिर्फ़ झलक है। दुकान अभी खुली नहीं है, इसलिए ऑर्डर नहीं लिए जा रहे।",
+ "This shop isn't taking orders yet": "यह दुकान अभी ऑर्डर नहीं ले रही है",
+ "Your shop is paused. Buyers can't see it right now. Contact support to open it again.": "आपकी दुकान रोकी गई है। ग्राहक इसे अभी नहीं देख सकते। दोबारा खोलने के लिए सपोर्ट से बात करें।"
 }

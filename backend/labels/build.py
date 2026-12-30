@@ -29,7 +29,7 @@ EXTRA_SHOP = [
     "Please enter your name and delivery address", "Your name, address or note is too long",
     "Please enter a valid mobile number", "Choose your state from the list",
     "You've placed several orders in the last few minutes. Contact the seller to add more.",
-    "This store is temporarily unavailable", "Enter the UPI reference number from your payment app",
+    "This store is temporarily unavailable", "This shop isn't taking orders yet", "Enter the UPI reference number from your payment app",
     "This order was cancelled. Contact the seller.", "The seller has already marked this order as paid",
     "You've already reviewed this product",
 ]

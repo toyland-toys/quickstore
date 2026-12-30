@@ -28,7 +28,7 @@ export default function AdminSellers() {
   useThemeMode();
   const router = useRouter();
   const role = useAdmin()?.role;
-  const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string }>();
+  const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string; paused?: string }>();
   const [planKeys, setPlanKeys] = useState<string[]>([]);
   const [sellers, setSellers] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -87,6 +87,7 @@ export default function AdminSellers() {
     if (params.plan) setActiveFilter({ label: `Plan: ${params.plan}`, qs: `plan=${params.plan}` });
     else if (params.expiring_within_days) setActiveFilter({ label: `Expiring within ${params.expiring_within_days} days`, qs: `expiring_within_days=${params.expiring_within_days}` });
     else if (params.suspended) setActiveFilter({ label: 'Suspended', qs: `suspended=${params.suspended}` });
+    else if (params.paused) setActiveFilter({ label: 'Paused', qs: `paused=${params.paused}` });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -152,6 +153,28 @@ export default function AdminSellers() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const togglePause = () => {
+    if (!detail) return;
+    const paused = !detail.shop_paused;
+    confirmAction(
+      paused ? 'Pause this shop?' : 'Open this shop again?',
+      paused
+        ? "Buyers can't open the shop link or order until you open it again. The seller can still use the app, and sees that the shop is paused."
+        : 'Buyers can see the shop and order again straight away.',
+      {
+        text: paused ? 'Pause shop' : 'Open shop',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await adminApi(`/admin/sellers/${detail.id}/pause`, { method: 'PUT', body: { paused } });
+            setDetail({ ...detail, shop_paused: paused });
+            load(query);
+          } catch (e: any) { notify('Could not change the shop', e.message); } finally { setBusy(false); }
+        },
+      },
+    );
   };
 
   const toggleSuspend = () => {
@@ -301,6 +324,10 @@ export default function AdminSellers() {
                 <View style={[styles.planPill, styles.suspendedPill]}>
                   <Text style={[styles.planPillText, styles.suspendedPillText]}>Suspended</Text>
                 </View>
+              ) : item.shop_paused ? (
+                <View style={[styles.planPill, styles.suspendedPill]}>
+                  <Text style={[styles.planPillText, styles.suspendedPillText]}>Paused</Text>
+                </View>
               ) : (
                 <View style={styles.planPill}>
                   <Text style={styles.planPillText}>{item.subscription.plan_name}</Text>
@@ -329,6 +356,7 @@ export default function AdminSellers() {
               <Text style={styles.detailSub}>{detail.handle ? `/${detail.handle}` : 'No handle claimed'}</Text>
               <Text style={styles.detailSub}>Joined {timeAgo(detail.created_at)}</Text>
               {detail.is_suspended ? <Text style={[styles.detailSub, { color: theme.color.error, fontWeight: '700' }]}>Account suspended</Text> : null}
+              {detail.shop_paused ? <Text testID="seller-paused" style={[styles.detailSub, { color: theme.color.error, fontWeight: '700' }]}>Shop paused</Text> : null}
 
               <View style={styles.statsRow}>
                 <Pressable testID="seller-products-btn" style={styles.statCard} onPress={() => openData('products')}>
@@ -403,9 +431,14 @@ export default function AdminSellers() {
               </Pressable>
               {role === 'support' ? null : (<>
               <View style={{ height: 10 }} />
+              <Pressable testID="admin-toggle-pause-btn" style={styles.secondaryBtn} onPress={togglePause} disabled={busy}>
+                <Ionicons name={detail.shop_paused ? 'eye-outline' : 'eye-off-outline'} size={18} color={theme.color.onSurface} />
+                <Text style={styles.secondaryBtnText}>{detail.shop_paused ? 'Open shop again' : 'Pause shop (hide from buyers)'}</Text>
+              </Pressable>
+              <View style={{ height: 10 }} />
               <Pressable testID="admin-toggle-suspend-btn" style={styles.secondaryBtn} onPress={toggleSuspend} disabled={busy}>
                 <Ionicons name={detail.is_suspended ? 'play-circle-outline' : 'pause-circle-outline'} size={18} color={theme.color.onSurface} />
-                <Text style={styles.secondaryBtnText}>{detail.is_suspended ? 'Reactivate account' : 'Suspend account'}</Text>
+                <Text style={styles.secondaryBtnText}>{detail.is_suspended ? 'Reactivate account' : 'Suspend account (also blocks the app)'}</Text>
               </Pressable>
 
               </>)}

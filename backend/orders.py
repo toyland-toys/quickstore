@@ -151,6 +151,8 @@ async def _reserve_discount(discount_id: str) -> bool:
 @api.post("/storefront/{handle}/orders")
 async def create_buyer_order(handle: str, body: OrderCreate, request: Request):
     user = await _open_shop(handle)
+    if user.get("prepared"):
+        raise HTTPException(403, "This shop isn't taking orders yet")
     whatsapp = body.channel == "whatsapp"
     name, address, note = body.buyer_name.strip(), body.buyer_address.strip(), body.note.strip()
     mobile = re.sub(r"[\s().-]", "", body.buyer_mobile)

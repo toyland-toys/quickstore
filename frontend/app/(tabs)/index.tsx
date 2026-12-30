@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode } from '@/src/theme';
-import { api } from '@/src/api/client';
+import { api, workInShop } from '@/src/api/client';
 import { publicShopOriginDisplay } from '@/src/config';
 import { money, useRole } from '@/src/session';
 import { HOME, loadHome } from '@/src/api/ahead';
@@ -83,6 +83,18 @@ export default function Home() {
             </Pressable>
           </View>
         </View>
+
+        {me?.prepared ? (
+          <View style={styles.trialBanner}>
+            <Text style={styles.trialBannerText}>You are filling in this shop for a seller.</Text>
+            <Pressable testID="home-finish-shop" hitSlop={10} onPress={() => { workInShop(null); router.dismissTo('/admin-shops'); }}><Text style={{ color: theme.color.brand, fontWeight: '700' }}>Finish</Text></Pressable>
+          </View>
+        ) : me?.shop_paused ? (
+          <Pressable testID="home-paused-banner" onPress={() => router.push('/support')} style={[styles.trialBanner, styles.trialBannerExpired]}>
+            <Ionicons name="pause-circle" size={20} color={theme.color.error} />
+            <Text style={[styles.trialBannerText, styles.trialBannerTextExpired]}>{"Your shop is paused. Buyers can't see it right now. Contact support to open it again."}</Text>
+          </Pressable>
+        ) : null}
 
         {criticalBanner ? (
           <View testID="home-critical-banner" style={styles.criticalBanner}>

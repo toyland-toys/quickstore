@@ -76,6 +76,7 @@ export default function Admin() {
                   <StatCard label="Orders" value={stats.total_orders} />
                   <StatCard label="Suspended" value={stats.suspended_sellers} onPress={() => router.push({ pathname: '/admin-sellers', params: { suspended: '1' } })} />
                   {support ? null : <StatCard label="Est. MRR" value={`₹${(stats.estimated_mrr_inr || 0).toLocaleString('en-IN')}`} />}
+                  <StatCard label="Paused shops" value={stats.paused_shops} onPress={() => router.push({ pathname: '/admin-sellers', params: { paused: '1' } })} />
                   <StatCard
                     label="Expiring in 30 days" value={stats.expiring_within_30_days} warn={stats.expiring_within_30_days > 0}
                     onPress={() => router.push({ pathname: '/admin-sellers', params: { expiring_within_days: '30' } })}
@@ -114,10 +115,11 @@ export default function Admin() {
 
             <Text style={styles.section}>Manage</Text>
             <English>
-              <MenuRow testID="admin-manage-sellers-btn" icon="people-outline" title={support ? 'Sellers' : 'Manage sellers'} sub={support ? 'Find a seller, see their shop, or reset their PIN' : 'Search sellers, change plans, extend trials or suspend'} onPress={() => router.push('/admin-sellers')} />
+              <MenuRow testID="admin-manage-sellers-btn" icon="people-outline" title={support ? 'Sellers' : 'Manage sellers'} sub={support ? 'Find a seller, see their shop, or reset their PIN' : 'Search sellers, change plans, extend trials, pause or suspend'} onPress={() => router.push('/admin-sellers')} />
               <MenuRow testID="admin-domains-btn" icon="globe-outline" title="Custom domains" sub="Review Enterprise sellers' domain mapping requests" onPress={() => router.push('/admin-domains')} />
               {support ? null : (
                 <>
+                  <MenuRow testID="admin-shops-btn" icon="storefront-outline" title="Prepared shops" sub="Fill in a shop before its seller joins, then hand it over" onPress={() => router.push('/admin-shops')} />
                   <MenuRow testID="admin-payments-btn" icon="cash-outline" title="Payment requests" sub="Review and approve UPI payments submitted by sellers" onPress={() => router.push('/admin-payments')} />
                   <MenuRow testID="admin-revenue-btn" icon="bar-chart-outline" title="Revenue" sub="Money received, by month and currency" onPress={() => router.push('/admin-revenue')} />
                   <MenuRow testID="admin-notifications-btn" icon="megaphone-outline" title="Notifications" sub="Send a note to all, a plan, or selected sellers" onPress={() => router.push('/admin-notifications')} />

@@ -4,3 +4,5 @@ import os
 
 os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
 os.environ.setdefault("APP_ENV", "development")
+# The same goes for photos: never the real bucket.
+os.environ["STORAGE_BACKEND"] = "local"

@@ -35,9 +35,9 @@ async def seller_or(q: str, *fields: str) -> List[Dict[str, Any]]:
 
 async def _seller_names(ids) -> Dict[str, str]:
     users = await core.db.users.find(
-        {"id": {"$in": list(set(ids))}}, {"_id": 0, "id": 1, "mobile_number": 1, "handle": 1}
+        {"id": {"$in": list(set(ids))}}, {"_id": 0, "id": 1, "mobile_number": 1, "handle": 1, "prepared": 1}
     ).to_list(None)
-    return {u["id"]: f"/{u['handle']} ({u['mobile_number']})" if u.get("handle") else u["mobile_number"] for u in users}
+    return {u["id"]: f"/{u.get('handle')} (no seller yet)" if u.get("prepared") else f"/{u['handle']} ({u['mobile_number']})" if u.get("handle") else u["mobile_number"] for u in users}
 
 
 # ---------- Activity log ----------
@@ -62,6 +62,11 @@ _ACTIONS = [
     (r"PUT /admin/sellers/[^/]+/subscription", "Changed a seller's plan"),
     (r"POST /admin/sellers/[^/]+/extend", "Extended a seller's plan"),
     (r"PUT /admin/sellers/[^/]+/suspend", "Suspended or reactivated a seller"),
+    (r"PUT /admin/sellers/[^/]+/pause", "Paused or reopened a shop"),
+    (r"POST /admin/shops", "Prepared a new shop"),
+    (r"POST /admin/shops/[^/]+/session", "Opened a prepared shop to edit"),
+    (r"POST /admin/shops/[^/]+/transfer", "Handed a shop over to a seller"),
+    (r"DELETE /admin/shops/.+", "Deleted a prepared shop"),
     (r"POST /admin/sellers/[^/]+/reset-pin", "Reset a seller's PIN"),
     (r"DELETE /admin/sellers/.+", "Deleted a seller"),
     (r"POST /admin/plans/[^/]+/reactivate", "Reactivated a plan"),
@@ -80,7 +85,7 @@ _ACTIONS = [
 _LOGGED_VALUES = {
     "plan", "days", "suspended", "otp_provider", "order_sms_enabled", "text", "priority", "audience_type",
     "audience_plan", "name", "price_inr_year", "price_usd_year", "product_limit", "percent_off", "kind",
-    "app_store_url", "play_store_url", "role", "enabled", "language",
+    "app_store_url", "play_store_url", "role", "enabled", "language", "paused", "handle", "title", "mobile_number",
 }
 
 
@@ -233,15 +238,15 @@ def _ist(value: Optional[str]) -> str:
 async def _sellers_csv(_claims) -> str:
     catalogue = await plan_store.catalogue(core.db, include_inactive=True)
     rows = []
-    async for u in core.db.users.find({}, {"_id": 0}).sort("created_at", -1):
+    async for u in core.db.users.find(core.REAL_SELLERS, {"_id": 0}).sort("created_at", -1):
         row = core._seller_summary(u, catalogue)
         sub = row["subscription"]
         rows.append([
             row["shop_title"], row["handle"], row["mobile_number"], (u.get("shop") or {}).get("email"),
             sub["plan_name"], "Yes" if sub["active"] else "No", _ist(sub["period_end"]),
-            "Yes" if row["is_suspended"] else "No", u.get("custom_domain"), _ist(row["created_at"]),
+            "Yes" if row["is_suspended"] else "No", "Yes" if row["shop_paused"] else "No", u.get("custom_domain"), _ist(row["created_at"]),
         ])
-    return commerce.to_csv(["Shop", "Handle", "Mobile", "Email", "Plan", "Active", "Plan ends", "Suspended", "Domain", "Joined"], rows)
+    return commerce.to_csv(["Shop", "Handle", "Mobile", "Email", "Plan", "Active", "Plan ends", "Suspended", "Paused", "Domain", "Joined"], rows)
 
 
 async def _revenue_csv(_claims) -> str:

@@ -303,6 +303,7 @@ async def current_user(request: Request, cred: Optional[HTTPAuthorizationCredent
         raise HTTPException(401, "You have been signed out. Sign in again.")
     if user.get("is_suspended"):
         raise HTTPException(403, "This account has been suspended. Contact support.")
+    await prepared_shops.check_session(user, payload, request.method, request.url.path)
     member_id = payload.get("mid")
     user["_member"] = None
     if member_id:
@@ -354,7 +355,7 @@ RESERVED_HANDLES = {
     "custom-domain", "groups", "metal-rates", "notifications", "pay-upi", "pin-lock", "plans-billing",
     "product-types", "settings", "storefront-preview", "support", "team-access", "team-join", "visitors",
     "catalog", "orders", "store",
-    "admin-activity", "admin-languages", "admin-logins", "admin-revenue", "admin-seller-data", "bulk-upload", "discounts", "language",
+    "admin-activity", "admin-languages", "admin-logins", "admin-revenue", "admin-seller-data", "admin-shops", "bulk-upload", "discounts", "language",
     "reports", "reviews", "shop-payments",
     # Pages of the public website (frontend/public/*.html).
     "privacy", "terms", "faq", "help",
@@ -532,6 +533,12 @@ def _payment_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
         "stripe_webhook_secret": settings.get("stripe_webhook_secret") or config.STRIPE_WEBHOOK_SECRET,
     }
 
+def new_shop(title: str = "", whatsapp_number: str = "") -> Dict[str, Any]:
+    return {
+        "title": title, "tagline": "", "bg_color": "#C25B4E", "logo_url": None, "banner_url": None,
+        "whatsapp_number": whatsapp_number,
+    }
+
 # ---------- Auth ----------
 @api.get("/")
 async def root():
@@ -572,6 +579,8 @@ async def request_otp(body: OtpRequest):
 async def verify_otp(body: OtpVerify):
     settings = await get_settings()
     mobile = body.mobile_number.strip()
+    if not re.match(r"^\+?\d{7,15}$", mobile):
+        raise HTTPException(400, "Invalid mobile number")
     if settings["otp_provider"] == "dev":
         if body.code != DEV_OTP_CODE:
             raise HTTPException(400, "Invalid OTP")
@@ -598,14 +607,7 @@ async def verify_otp(body: OtpVerify):
             "mobile_number": mobile,
             "pin_hash": None,
             "handle": None,
-            "shop": {
-                "title": "",
-                "tagline": "",
-                "bg_color": "#C25B4E",
-                "logo_url": None,
-                "banner_url": None,
-                "whatsapp_number": mobile,
-            },
+            "shop": new_shop(whatsapp_number=mobile),
             "subscription": entitlement.new_free_trial_subscription(
                 (await plan_store.live_plan_or_default(db, plans.FREE)).get("duration_days")
             ),
@@ -660,13 +662,17 @@ async def check_handle(handle: str):
     exists = await db.users.find_one({"handle": h}, {"_id": 0, "id": 1})
     return {"available": not exists, "handle": h}
 
-@api.post("/handles/claim")
-async def claim_handle(body: HandleClaim, user=Depends(current_user)):
-    h = body.handle.strip().lower()
+def clean_handle(raw: str) -> str:
+    h = raw.strip().lower()
     if not re.match(r"^[a-z0-9][a-z0-9_-]{2,29}$", h):
         raise HTTPException(400, "Invalid handle")
     if h in RESERVED_HANDLES:
         raise HTTPException(400, "This handle is reserved")
+    return h
+
+@api.post("/handles/claim")
+async def claim_handle(body: HandleClaim, user=Depends(current_user)):
+    h = clean_handle(body.handle)
     exists = await db.users.find_one({"handle": h, "id": {"$ne": user["id"]}}, {"_id": 0})
     if exists:
         raise HTTPException(409, "Handle taken")
@@ -678,10 +684,13 @@ async def claim_handle(body: HandleClaim, user=Depends(current_user)):
 async def me(user=Depends(current_user)):
     return {
         "id": user["id"],
-        "mobile_number": user["mobile_number"],
+        "mobile_number": "" if user.get("prepared") else user["mobile_number"],
         "handle": user.get("handle"),
         "has_pin": bool((user["_member"] or user).get("pin_hash")),
-        "role": user["_member"]["role"] if user["_member"] else "owner",
+        # An admin filling in a prepared shop gets a manager's screens: the rest is the seller's.
+        "role": user["_member"]["role"] if user["_member"] else "manager" if user.get("prepared") else "owner",
+        "prepared": bool(user.get("prepared")),
+        "shop_paused": bool(user.get("shop_paused")),
         "member_name": user["_member"]["name"] if user["_member"] else None,
         "shop": sign_shop(user.get("shop", {})),
         "subscription": await _status_for(user),
@@ -850,7 +859,7 @@ async def update_shop(body: ShopCustomization, user=Depends(current_user)):
     shop = user.get("shop", {})
     update = _clean_shop_update(body.dict(exclude_unset=True))
     await languages.check_shop_choice(update)
-    if user["_member"] and any(update.get(k) != shop.get(k) for k in ("upi_id", "upi_name") if k in update):
+    if (user["_member"] or user.get("prepared")) and any(update.get(k) != shop.get(k) for k in ("upi_id", "upi_name") if k in update):
         raise HTTPException(403, "Only the account owner can change where payments go.")
     shop.update(update)
     await db.users.update_one({"id": user["id"]}, {"$set": {"shop": shop}})
@@ -1304,8 +1313,15 @@ async def images_proxy(key: str, w: Optional[int] = None):
 # ---------- Public storefront (buyer) ----------
 def _storefront_open(user: Dict[str, Any]) -> bool:
     """A storefront is reachable only while its seller is both entitled
-    (active plan/trial) and not suspended by an admin -- either one closes it."""
-    return not user.get("is_suspended") and entitlement.is_active(user)
+    (active plan/trial) and neither suspended nor paused by an admin."""
+    return not user.get("is_suspended") and not user.get("shop_paused") and entitlement.is_active(user)
+
+def _closed_page(user: Dict[str, Any]):
+    why = "Please check back later." if user.get("is_suspended") or user.get("shop_paused") \
+        else "Its seller needs to renew their plan before it can reopen."
+    return HTMLResponse(
+        f'<meta name="robots" content="noindex"><h1>This store is temporarily unavailable</h1><p>{why}</p>', status_code=503,
+    )
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 
@@ -1407,8 +1423,8 @@ async def _load_storefront(handle: str):
     below -- same seller/entitlement/product-list logic, just a different
     template context on top."""
     user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0, "pin_hash": 0})
-    if not user:
-        return None, None, None
+    if not user or user.get("prepared") and not _storefront_open(user):
+        return None, None, None  # a hidden prepared shop looks as if it doesn't exist
     if not _storefront_open(user):
         return user, None, None
     groups = await db.groups.find({"seller_id": user["id"]}, {"_id": 0}).to_list(200)
@@ -1450,6 +1466,7 @@ async def _shop_context(request: Request, user: Dict[str, Any], shop: Dict[str, 
         **await languages.shop_context(request, shop),
         "shop_url": _shop_url(request, user["handle"]),
         "seller": {"id": user["id"], "handle": user["handle"], "mobile_number": user["mobile_number"]},
+        "preview": bool(user.get("prepared")),
         "shop": shop,
         "currency": commerce.currency_code(shop.get("currency")),
         "groups": groups,
@@ -1464,11 +1481,7 @@ async def shop_html(handle: str, request: Request):
     if not user:
         return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{html.escape(handle)}</p>", status_code=404)
     if not rest:
-        return HTMLResponse(
-            "<h1>This store is temporarily unavailable</h1>"
-            "<p>Its seller needs to renew their plan before it can reopen.</p>",
-            status_code=503,
-        )
+        return _closed_page(user)
     return _render_page("storefront.html", {
         **await _shop_context(request, user, shop, rest),
         "canonical_url": _shop_url(request, user["handle"]),
@@ -1495,11 +1508,7 @@ async def shop_product_share(handle: str, slug_and_id: str, request: Request):
     if not user:
         return HTMLResponse(f"<h1>Shop not found</h1><p>No store at /{html.escape(handle)}</p>", status_code=404)
     if not rest:
-        return HTMLResponse(
-            "<h1>This store is temporarily unavailable</h1>"
-            "<p>Its seller needs to renew their plan before it can reopen.</p>",
-            status_code=503,
-        )
+        return _closed_page(user)
     groups, products = rest
     shared_product = next((p for p in products if p["id"] == product_id), None)
     if not shared_product:
@@ -1535,7 +1544,7 @@ async def storefront(handle: str):
             "id": user["id"],
             "handle": user["handle"],
             "shop": _public_shop(shop),
-            "mobile_number": user["mobile_number"],
+            "mobile_number": "" if user.get("prepared") else user["mobile_number"],
         },
         "groups": groups,
         "products": [sign_product(p, user.get("metal_rates")) for p in products],
@@ -1547,10 +1556,8 @@ class VisitorIn(BaseModel):
 
 @api.post("/storefront/{handle}/visitors")
 async def record_visitor(handle: str, body: VisitorIn):
-    user = await db.users.find_one({"handle": handle.lower()}, {"_id": 0, "id": 1})
-    if not user:
-        raise HTTPException(404, "Store not found")
-    if not (body.name or body.mobile):
+    user = await orders._open_shop(handle)
+    if user.get("prepared") or not (body.name or body.mobile):
         return {"ok": True}
     doc = {
         "id": gen_id(),
@@ -1836,7 +1843,7 @@ async def admin_send_notification(body: AdminNotificationIn, s: Dict[str, Any] =
     if body.audience_type == "plan":
         if not body.audience_plan or body.audience_plan not in await plan_store.catalogue(db, include_inactive=True):
             raise HTTPException(400, "audience_plan must be a known plan key")
-        recipient_count = await db.users.count_documents({"subscription.plan": body.audience_plan})
+        recipient_count = await db.users.count_documents({"subscription.plan": body.audience_plan, **REAL_SELLERS})
     elif body.audience_type == "sellers":
         seller_ids = list(dict.fromkeys(body.audience_seller_ids))  # dedupe, keep order
         if not seller_ids:
@@ -1844,7 +1851,7 @@ async def admin_send_notification(body: AdminNotificationIn, s: Dict[str, Any] =
         recipient_count = await db.users.count_documents({"id": {"$in": seller_ids}})
     elif body.audience_type == "all":
         seller_ids = []
-        recipient_count = await db.users.count_documents({})
+        recipient_count = await db.users.count_documents(REAL_SELLERS)
     else:
         raise HTTPException(400, "audience_type must be 'all', 'plan', or 'sellers'")
     doc = {
@@ -1921,12 +1928,13 @@ async def _delete_seller_images(seller_id: str, shop: Dict[str, Any]) -> None:
         except Exception:
             logger.warning(f"could not delete storage key {key} while deleting seller {seller_id}", exc_info=True)
 
-async def _delete_seller_account(user: Dict[str, Any]) -> None:
+async def _delete_seller_account(user: Dict[str, Any], images: bool = True) -> None:
     """The actual delete cascade, shared by the admin delete endpoint and the
     seller's own self-service delete: products, groups, orders, visitors,
     uploaded images, the OTP record, and the account itself. Irreversible."""
     seller_id = user["id"]
-    await _delete_seller_images(seller_id, user.get("shop") or {})
+    if images:
+        await _delete_seller_images(seller_id, user.get("shop") or {})
     await db.products.delete_many({"seller_id": seller_id})
     await db.groups.delete_many({"seller_id": seller_id})
     await db.orders.delete_many({"seller_id": seller_id})
@@ -1936,6 +1944,9 @@ async def _delete_seller_account(user: Dict[str, Any]) -> None:
         await db[name].delete_many({"seller_id": seller_id})
     await db.otp_codes.delete_one({"mobile_number": user["mobile_number"]})
     await db.users.delete_one({"id": seller_id})
+
+# Leaves out shops the team prepared that have no seller yet (prepared_shops.py).
+REAL_SELLERS = {"prepared": {"$ne": True}}
 
 def _seller_summary(user: Dict[str, Any], catalogue: Dict[str, Any]) -> Dict[str, Any]:
     plan_key = (user.get("subscription") or {}).get("plan", plans.FREE)
@@ -1948,19 +1959,20 @@ def _seller_summary(user: Dict[str, Any], catalogue: Dict[str, Any]) -> Dict[str
         "created_at": user.get("created_at"),
         "subscription": entitlement.compute_status(user, plan),
         "is_suspended": bool(user.get("is_suspended")),
+        "shop_paused": bool(user.get("shop_paused")),
         "has_pin": bool(user.get("pin_hash")),
     }
 
 @api.get("/admin/sellers")
 async def admin_list_sellers(
     q: Optional[str] = None, plan: Optional[str] = None, expiring_within_days: Optional[int] = None,
-    suspended: Optional[bool] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin),
+    suspended: Optional[bool] = None, paused: Optional[bool] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin),
 ):
     """`plan`, `expiring_within_days`, and `suspended` back the admin
     dashboard's drill-down links (tap "Standard: 12 sellers", or "Expiring
     in 30 days: 4 sellers", and land here pre-filtered) -- plain filters on
     top of the normal search."""
-    query: Dict[str, Any] = {}
+    query: Dict[str, Any] = dict(REAL_SELLERS)
     if q:
         query["$or"] = [
             {"mobile_number": {"$regex": re.escape(q), "$options": "i"}},
@@ -1971,6 +1983,8 @@ async def admin_list_sellers(
         query["subscription.plan"] = plan
     if suspended is not None:
         query["is_suspended"] = suspended
+    if paused is not None:
+        query["shop_paused"] = paused
     if expiring_within_days is not None:
         now = datetime.now(timezone.utc)
         cutoff = (now + timedelta(days=expiring_within_days)).isoformat()
@@ -2097,11 +2111,11 @@ async def admin_delete_seller(seller_id: str, body: AdminDeleteSellerConfirm, s:
 
 @api.get("/admin/stats")
 async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
-    total_sellers = await db.users.count_documents({})
+    total_sellers = await db.users.count_documents(REAL_SELLERS)
     catalogue = await plan_store.catalogue(db, include_inactive=True)
     plan_counts = {}
     for key in catalogue:
-        plan_counts[key] = await db.users.count_documents({"subscription.plan": key})
+        plan_counts[key] = await db.users.count_documents({"subscription.plan": key, **REAL_SELLERS})
     week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
     # Listed-price estimate, not actual collected revenue: ignores any
     # coupon discount actually applied, any admin-comped (source="admin")
@@ -2120,11 +2134,13 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
     stats = {
         "total_sellers": total_sellers,
         "sellers_by_plan": plan_counts,
-        "new_sellers_last_7_days": await db.users.count_documents({"created_at": {"$gte": week_ago}}),
+        "new_sellers_last_7_days": await db.users.count_documents({"created_at": {"$gte": week_ago}, **REAL_SELLERS}),
         "total_products": await db.products.count_documents({}),
         "total_orders": await db.orders.count_documents({}),
-        "sellers_with_handle": await db.users.count_documents({"handle": {"$ne": None}}),
+        "sellers_with_handle": await db.users.count_documents({"handle": {"$ne": None}, **REAL_SELLERS}),
         "suspended_sellers": await db.users.count_documents({"is_suspended": True}),
+        "paused_shops": await db.users.count_documents({"shop_paused": True, **REAL_SELLERS}),
+        "prepared_shops": await db.users.count_documents({"prepared": True}),
         "estimated_mrr_inr": estimated_mrr_inr,
         "expiring_within_30_days": expiring_within_30_days,
         "pending_payment_requests": await db.payment_requests.count_documents({"status": "pending"}),
@@ -2215,7 +2231,10 @@ async def _status_for(user: Dict[str, Any]) -> Dict[str, Any]:
     dashboard currently has it configured (price, product limit, extras) --
     see plan_store.py -- rather than plans.py's static built-in defaults."""
     plan_key = (user.get("subscription") or {}).get("plan", plans.FREE)
-    return entitlement.compute_status(user, await plan_store.live_plan_or_default(db, plan_key))
+    status = entitlement.compute_status(user, await plan_store.live_plan_or_default(db, plan_key))
+    if user.get("prepared"):  # limits start with the seller
+        status["product_limit"] = None
+    return status
 
 @api.get("/billing/plans")
 async def billing_plans():
@@ -2847,6 +2866,7 @@ import admin_tools  # noqa: E402,F401
 import admin_logins  # noqa: E402,F401
 import site_pages  # noqa: E402,F401
 import languages  # noqa: E402,F401
+import prepared_shops  # noqa: E402,F401
 
 app.include_router(api)
 

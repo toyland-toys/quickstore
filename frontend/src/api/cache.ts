@@ -15,6 +15,7 @@ const MAX_ENTRIES = 80;
 
 const entries = new Map<string, any>();
 let epoch = 0;
+let keeping = true;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Taken before a request, so a reply that lands after signing out is dropped. */
@@ -25,7 +26,7 @@ export function remember(path: string, data: any, at: number) {
   entries.delete(path);
   entries.set(path, data);
   if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
-  if (!KEPT.has(path)) return;
+  if (!keeping || !KEPT.has(path)) return;
   clearTimeout(timer);
   timer = setTimeout(() => {
     const kept = Object.fromEntries([...entries].filter(([k]) => KEPT.has(k)));
@@ -53,6 +54,10 @@ export function clearCache(prefix = '') {
   clearTimeout(timer);
   AsyncStorage.removeItem(KEY).catch(() => {});
 }
+
+/** Off while an admin works in someone else's shop, so the next start of the
+ *  app doesn't show that shop as their own. */
+export function keepOnDevice(on: boolean) { keeping = on; }
 
 export async function loadCache() {
   try {

@@ -407,6 +407,7 @@ App,Popup message (optional),,
 App,Popup title (optional),,
 Shop,Powered by NowSell,,
 App,Preview buyer view,,
+Shop,"Preview only. This shop is not open yet, so it is not taking orders.",,
 App,Preview shop,,
 Shop,Previous image,,
 App,Price (today's rate: {0}/g),,"Keep {0}. A name, number or amount goes there."
@@ -545,6 +546,7 @@ App,This link is missing its invite token.,,
 Shop,This order was cancelled. Contact the seller.,,
 App,"This permanently removes your account, catalog, orders, and visitors. Type your mobile number below first: {0}. This cannot be undone.",,"Keep {0}. A name, number or amount goes there."
 Shop,This shop has no products yet.,,
+Shop,This shop isn't taking orders yet,,
 Shop,This store is temporarily unavailable,,
 App,This withdraws your request for {0}.,,"Keep {0}. A name, number or amount goes there."
 App,Title,,
@@ -646,6 +648,7 @@ App,Your plan has room for {0} more products.,,"Keep {0}. A name, number or amou
 App,Your public storefront,,
 Shop,Your review,,
 App,Your shop,,
+App,Your shop is paused. Buyers can't see it right now. Contact support to open it again.,,
 App,Your shop is updated.,,
 App,Your shop page is updated.,,
 App,Your {0} plan ended on {1} and your shop is offline. Renew from Plans & Billing to open it again.,,"Keep {0} and {1}. A name, number or amount goes there."

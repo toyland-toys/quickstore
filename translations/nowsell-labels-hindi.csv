@@ -407,6 +407,7 @@ App,Popup message (optional),संदेश (वैकल्पिक),
 App,Popup title (optional),शीर्षक (वैकल्पिक),
 Shop,Powered by NowSell,NowSell से बनी दुकान,
 App,Preview buyer view,खरीदार की तरह देखें,
+Shop,"Preview only. This shop is not open yet, so it is not taking orders.","यह सिर्फ़ झलक है। दुकान अभी खुली नहीं है, इसलिए ऑर्डर नहीं लिए जा रहे।",
 App,Preview shop,दुकान देखें,
 Shop,Previous image,पिछली फ़ोटो,
 App,Price (today's rate: {0}/g),कीमत (आज का भाव: {0}/ग्राम),"Keep {0}. A name, number or amount goes there."
@@ -545,6 +546,7 @@ App,This link is missing its invite token.,यह लिंक अधूरा �
 Shop,This order was cancelled. Contact the seller.,यह ऑर्डर रद्द हो गया। विक्रेता से संपर्क करें।,
 App,"This permanently removes your account, catalog, orders, and visitors. Type your mobile number below first: {0}. This cannot be undone.","आपका खाता, कैटलॉग, ऑर्डर और विज़िटर हमेशा के लिए हट जाएँगे। पहले नीचे अपना मोबाइल नंबर लिखें: {0}। इसे वापस नहीं लाया जा सकता।","Keep {0}. A name, number or amount goes there."
 Shop,This shop has no products yet.,इस दुकान में अभी कोई प्रोडक्ट नहीं है।,
+Shop,This shop isn't taking orders yet,यह दुकान अभी ऑर्डर नहीं ले रही है,
 Shop,This store is temporarily unavailable,यह दुकान अभी बंद है,
 App,This withdraws your request for {0}.,{0} का अनुरोध वापस हो जाएगा।,"Keep {0}. A name, number or amount goes there."
 App,Title,नाम,
@@ -646,6 +648,7 @@ App,Your plan has room for {0} more products.,आपके प्लान म�
 App,Your public storefront,आपकी दुकान का लिंक,
 Shop,Your review,आपका रिव्यू,
 App,Your shop,आपकी दुकान,
+App,Your shop is paused. Buyers can't see it right now. Contact support to open it again.,आपकी दुकान रोकी गई है। ग्राहक इसे अभी नहीं देख सकते। दोबारा खोलने के लिए सपोर्ट से बात करें।,
 App,Your shop is updated.,आपकी दुकान अपडेट हो गई।,
 App,Your shop page is updated.,आपकी दुकान का पेज अपडेट हो गया।,
 App,Your {0} plan ended on {1} and your shop is offline. Renew from Plans & Billing to open it again.,आपका {0} प्लान {1} को खत्म हो गया और दुकान बंद है। फिर खोलने के लिए प्लान और बिलिंग से रिन्यू करें।,"Keep {0} and {1}. A name, number or amount goes there."

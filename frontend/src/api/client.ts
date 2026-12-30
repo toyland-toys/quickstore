@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BACKEND_URL } from '../config';
 import { setSession } from '../session';
-import { cacheEpoch, clearCache, remember } from './cache';
+import { cacheEpoch, clearCache, keepOnDevice, remember } from './cache';
 
 const KEY = 'qs_token';
 const USER_KEY = 'qs_user';
@@ -41,8 +41,22 @@ const forServer = (json: string) => (Platform.OS === 'web' ? json : json.split(I
 
 let tokenCache: string | null = null;
 let adminPinCache: string | null = null;
+let shopToken: string | null = null;
+
+/**
+ * An admin filling in a prepared shop uses the seller screens with that shop's
+ * token. It is held in memory only: their own sign-in stays saved underneath,
+ * and is back when they finish (null) or restart the app.
+ */
+export function workInShop(token: string | null) {
+  clearCache();
+  setSession(null);
+  shopToken = token;
+  keepOnDevice(!token);
+}
 
 export async function loadToken() {
+  if (shopToken) return shopToken;
   if (tokenCache) return tokenCache;
   tokenCache = (await safeStore.get(KEY)) || null;
   return tokenCache;
@@ -82,6 +96,8 @@ export async function setBiometricChoice(choice: 'on' | 'no') {
 
 /** `samePerson` is for a fresh token for the account already signed in here. */
 export async function setToken(t: string, samePerson = false) {
+  shopToken = null;
+  keepOnDevice(true);
   if (!samePerson) {
     clearCache();
     await forgetPin();
@@ -91,6 +107,7 @@ export async function setToken(t: string, samePerson = false) {
 }
 
 export async function clearToken() {
+  if (shopToken) { workInShop(null); return; }
   clearCache();
   await forgetPin();
   tokenCache = null;

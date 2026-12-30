@@ -72,6 +72,7 @@ export default function Settings() {
           testID="settings-notifications-btn" icon="notifications-outline" title="Notifications" sub="Notes from the NowSell team" onPress={() => router.push('/notifications')}
           right={unreadCount > 0 ? <View style={styles.settingsBadge}><Text style={styles.settingsBadgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text></View> : null}
         />
+        {me.prepared ? null : <>
         <MenuRow testID="settings-change-pin-btn" icon="keypad-outline" title="Change app PIN" onPress={() => router.push('/change-pin')} />
         <BiometricSwitch />
 
@@ -80,6 +81,7 @@ export default function Settings() {
           <Ionicons name="log-out-outline" size={20} color={theme.color.error} />
           <Text style={{ color: theme.color.error, fontWeight: '600' }}>Sign out</Text>
         </Pressable>
+        </>}
       </ScrollView>
     </SafeAreaView>
   );
