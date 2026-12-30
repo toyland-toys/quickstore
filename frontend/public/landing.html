@@ -86,6 +86,7 @@ input[type=range]{width:100%;height:44px;accent-color:#211a17;cursor:pointer}
 footer{font-size:15px;color:var(--soft)}footer .in{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center}footer .logo{color:var(--ink)}footer a{padding:10px 0}[hidden]{display:none!important}
 @media(max-width:1040px){.f1{left:2%;width:220px}.f2{right:2%;width:220px}}
 @media(max-width:860px){.float{display:none}nav{display:none}.w7,.w5{grid-column:span 12}.tile{min-height:0;border-radius:32px}.steps{grid-template-columns:1fr}.end .in{grid-template-columns:1fr}.end .copy{padding-bottom:0}.end svg{max-width:420px;margin:auto}}
+@media(max-width:400px){.box{font-size:14.5px!important;padding:0 7px 0 15px!important}.box .btn{padding:0 14px!important}}
 @media(max-width:520px){.box{height:62px;padding-left:18px;font-size:16px}.box .btn{padding:0 17px;min-height:46px}.stage{height:500px;margin-inline:-6px}.cats button{padding:0 15px}.phone{width:276px;margin-left:-138px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
@@ -101,13 +102,13 @@ footer{font-size:15px;color:var(--soft)}footer .in{display:flex;flex-wrap:wrap;g
 <section class="band hero"><div class="in">
 <h1>Open your shop online today</h1>
 <p class="lead">Add products from your phone, share one link and take orders on WhatsApp. Start by naming your shop.</p>
-<form class="box" id="form"><span>nowsell.online/</span><input id="shop" value="zeetoys" maxlength="30" aria-label="Your shop name" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn">Try it</button></form>
+<form class="box" id="form"><span>nowsell.online/</span><input id="shop" value="myOnlineShop" maxlength="30" aria-label="Your shop name" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="btn">Try it</button></form>
 <p id="msg" role="status">Type a name and watch the shop below change.</p>
 <div class="stage" id="stage">
 <div class="cats" id="cats" role="group" aria-label="Kind of shop"></div>
 <svg class="hill" viewBox="0 0 1200 260" preserveAspectRatio="none" aria-hidden="true"><path d="M0 120C220 10 420 30 640 100s380 60 560-40v200H0z" fill="#fff" opacity=".28"/><path d="M0 190c260-70 500-30 700 0s360 0 500-60v130H0z" fill="#fff" opacity=".35"/></svg>
 <div class="float f1" id="order"></div>
-<div class="phone"><div class="scr"><div class="top"><i id="ini">Z</i><div><b id="nm">Zeetoys</b><small id="url">nowsell.online/zeetoys</small></div></div><div class="grid" id="grid"></div></div></div>
+<div class="phone"><div class="scr"><div class="top"><i id="ini">M</i><div><b id="nm">myOnlineShop</b><small id="url">nowsell.online/myonlineshop</small></div></div><div class="grid" id="grid"></div></div></div>
 <div class="float f2" id="chat"></div>
 </div></div></section>
 
@@ -160,10 +161,11 @@ Clothing:{c:'#a9d2f8',p:[
 ['Tote bag',449,'#d6f0cb','<path d="M42 50V38a18 18 0 0 1 36 0v12" fill="none" stroke="#8a5a2c" stroke-width="6"/><path d="M26 46h68l-6 52H32z" fill="#f2c48b"/><path d="M80 46h14l-6 52h-9z" fill="#d9a262"/><circle cx="57" cy="72" r="11" fill="#cf3f29"/>'],
 ['Canvas shoes',1499,'#e4d8fb','<path d="M16 46q14 8 26-6 8 18 34 24 28 5 28 22H16z" fill="#ffb92e"/><path d="M14 82h92v7q0 7-8 7H22q-8 0-8-7z" fill="#fff"/><path d="M50 52l-8 8M59 58l-8 9M69 63l-7 9" stroke="#fff" stroke-width="4" stroke-linecap="round"/>']]}};
 let cat='Toys';
-const slug=()=>$('shop').value.toLowerCase().replace(/\s+/g,'').replace(/[^a-z0-9_-]/g,'');
+// The link is always small letters; the shop's name keeps the capitals typed.
+const typed=()=>$('shop').value.replace(/[^A-Za-z0-9_-]/g,''),slug=()=>typed().toLowerCase();
 function draw(){
- const s=slug()||'yourshop',n=s[0].toUpperCase()+s.slice(1).replace(/[-_]+/g,' '),p=shops[cat].p,q=cat==='Jewellery'?1:2,t=p[0][1]*q+p[1][1];
- $('ini').textContent=n[0];$('nm').textContent=n;$('url').textContent='nowsell.online/'+s;
+ const s=slug()||'yourshop',w=typed()||s,n=(/[A-Z]/.test(w)?w:w[0].toUpperCase()+w.slice(1)).replace(/[-_]+/g,' '),p=shops[cat].p,q=cat==='Jewellery'?1:2,t=p[0][1]*q+p[1][1];
+ $('ini').textContent=n.trim()[0]?.toUpperCase()||'S';$('nm').textContent=n;$('url').textContent='nowsell.online/'+s;
  $('stage').style.setProperty('--stage',shops[cat].c);
  $('grid').innerHTML=p.map(x=>`<div class="item">${art(x[2],x[3])}<b>${x[0]}</b><span>${inr(x[1])}</span></div>`).join('');
  $('order').innerHTML=`<span class="pill">Pending</span><b class="t">New order from Priya</b><div class="row"><span>${q} × ${p[0][0]}</span><span>${inr(p[0][1]*q)}</span></div><div class="row"><span>1 × ${p[1][0]}</span><span>${inr(p[1][1])}</span></div><hr><div class="row"><b>Total</b><b>${inr(t)}</b></div>`;
@@ -186,7 +188,7 @@ $('form').onsubmit=async e=>{
 };
 const gold=()=>{const r=+$('rate').value;$('gr').textContent=inr(r)+' per gram';$('gp').textContent=inr(r*4+2500)};
 $('rate').oninput=gold;
-const c=shops.Toys.p[0];$('share').innerHTML=art(c[2],c[3])+'<div><b>Race car, ₹499</b><span>In stock at Zeetoys</span><span>nowsell.online/zeetoys</span></div>';
+const c=shops.Toys.p[0];$('share').innerHTML=art(c[2],c[3])+'<div><b>Race car, ₹499</b><span>In stock at myOnlineShop</span><span>nowsell.online/myonlineshop</span></div>';
 // Fallback only: replaced by the live catalogue from admin > Plans once it loads.
 const defaults=[
  {key:'free',name:'Free trial',is_free:true,duration_days:10,product_limit:null,extras:[]},
