@@ -12,7 +12,7 @@ import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 import { notify } from '@/src/utils/alert';
 
 /** UPI has no way to tell us a payment arrived, so the seller pays, then sends
- * the reference number here, and an admin approves it (app/admin-payments.tsx),
+ * the reference number here, and an admin approves it (admin/Payments.tsx),
  * which is what turns the plan on. */
 export default function PayUpi() {
   useThemeMode();

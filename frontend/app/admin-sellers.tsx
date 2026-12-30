@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Pressable, FlatList, ActivityIndicator, TextInput, Modal, ScrollView } from 'react-native';
+import { View, Pressable, FlatList, ActivityIndicator, TextInput, Modal, ScrollView, Platform } from 'react-native';
 import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -99,7 +99,7 @@ export default function AdminSellers() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
   useFocusEffect(useCallback(() => {
-    adminApi('/admin/plans').then((plans: any) => setPlanKeys(Object.keys(plans))).catch(() => {});
+    if (Platform.OS === 'web') adminApi('/admin/plans').then((plans: any) => setPlanKeys(Object.keys(plans))).catch(() => {});
   }, []));
 
   const openData = (view: 'products' | 'orders') => {
@@ -392,8 +392,8 @@ export default function AdminSellers() {
                 Current: {detail.subscription.plan_name} ({detail.subscription.active ? 'active' : 'inactive'})
                 {detail.subscription.days_left !== null ? ` · ${detail.subscription.days_left}d left` : ''}
               </Text>
-              {role === 'support' ? null : (<>
-              <Text style={styles.helper}>Grant a plan directly -- no Apple/Google purchase needed. Optional custom duration below applies to the next plan tap.</Text>
+              {Platform.OS !== 'web' || role === 'support' ? null : (<>
+              <Text style={styles.helper}>Grant a plan directly, with no payment needed. Optional custom duration below applies to the next plan tap.</Text>
               <TextInput
                 testID="admin-plan-days-input"
                 style={styles.daysInput}

@@ -4,7 +4,8 @@
 > admin approves it), PayPal or Stripe elsewhere (automatic), or by contacting
 > us. Paying is **on the website only**: the phone app shows the plan and "Contact
 > us", with no prices or payment, because of Google's and Apple's rules (see
-> `frontend/src/screens/PlansBilling.tsx`). All of it is set up in the admin panel under Payment settings; see
+> `frontend/src/screens/PlansBilling.tsx`), and so are the admin panel's plans,
+> coupons, payments and revenue (`frontend/src/screens/admin/`). All of it is set up in the admin panel under Payment settings; see
 > `backend/plan_payments.py` and `backend/payments.py`. The Apple and Google
 > purchase code described below is kept but not used by the app.
 
