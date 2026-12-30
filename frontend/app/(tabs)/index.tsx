@@ -39,7 +39,7 @@ export default function Home() {
       setPendingCount(pendingRes.total);
       setLowStock(low.total + out.total);
       setUnreadCount(n.unread_count);
-      setCriticalBanner(n.notifications.find((x: any) => x.priority === 'critical' && !x.dismissed) || null);
+      setCriticalBanner(n.notifications.find((x: any) => x.priority === 'critical' && !x.dismissed && !(x.about_plan && !m.subscription?.active)) || null);
     } catch {}
   }, []);
 
@@ -106,9 +106,10 @@ export default function Home() {
           </View>
         ) : null}
 
-        {sub && sub.plan === 'free' && sub.days_left !== null && sub.days_left <= 3 ? (
+        {sub && (!sub.active || (sub.plan === 'free' && sub.days_left !== null && sub.days_left <= 3)) ? (
           <Pressable
             testID="home-trial-banner"
+            disabled={role !== 'owner'}
             onPress={() => router.push('/plans-billing')}
             style={[styles.trialBanner, !sub.active && styles.trialBannerExpired]}
           >
@@ -120,7 +121,9 @@ export default function Home() {
             <Text style={[styles.trialBannerText, !sub.active && styles.trialBannerTextExpired]}>
               {sub.active
                 ? `Your free trial ends in ${sub.days_left} day${sub.days_left === 1 ? '' : 's'}. Tap to upgrade.`
-                : 'Your free trial has ended — your storefront is offline. Tap to upgrade.'}
+                : role === 'owner'
+                  ? 'Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Tap to choose a plan.'
+                  : 'Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.'}
             </Text>
             <Ionicons name="chevron-forward" size={16} color={theme.color.onSurfaceMuted} />
           </Pressable>

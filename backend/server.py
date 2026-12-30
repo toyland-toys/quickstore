@@ -288,6 +288,22 @@ def _check_member_access(role: str, method: str, path: str) -> None:
     if role != "manager" and not _STAFF_ALLOWED.match(f"{method} {path}"):
         raise HTTPException(403, "Your access covers orders and stock only. Ask the account owner to do this.")
 
+# Once a plan ends the account is read-only until it's renewed. What stays open:
+# signing in, paying, reading notes, downloading their orders, taking away
+# someone's access, and deleting the account.
+_OPEN_WITHOUT_PLAN = re.compile(
+    r"GET .*|POST /(?:auth|billing|push-tokens|notifications)(?:/.*)?|POST /exports|DELETE /me"
+    r"|DELETE /team/[^/]+|POST /team/sign-out-others"
+)
+
+def _check_plan(user: Dict[str, Any], method: str, path: str) -> None:
+    call = f"{method} {path.removeprefix('/api')}"
+    if entitlement.is_active(user) or _OPEN_WITHOUT_PLAN.fullmatch(call):
+        return
+    if call == "POST /handles/claim" and not user.get("handle"):
+        return  # part of signing up; without it they'd never reach the billing page
+    raise HTTPException(402, "Your plan has ended, so nothing can be changed. Choose a plan in Plans & Billing to carry on.")
+
 async def current_user(request: Request, cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> Dict[str, Any]:
     if not cred:
         raise HTTPException(401, "Missing token")
@@ -324,6 +340,10 @@ async def current_user(request: Request, cred: Optional[HTTPAuthorizationCredent
         sub["period_end"] = None
         await db.users.update_one({"id": user["id"]}, {"$set": {"subscription": sub}})
         user["subscription"] = sub
+    # Once a day is enough to tell a quiet account from a dormant one.
+    if not user.get("prepared") and (user.get("last_seen_at") or "")[:10] != now_iso()[:10]:
+        await db.users.update_one({"id": user["id"]}, {"$set": {"last_seen_at": now_iso()}})
+    _check_plan(user, request.method, request.url.path)
     return user
 
 # ---------- Models ----------
@@ -749,6 +769,7 @@ async def list_my_notifications(user=Depends(current_user)):
         n["dismissed"] = bool(r and r.get("dismissed_at"))
         if not n["read"]:
             unread_count += 1
+        n["about_plan"] = bool(n.get("system_key"))
         for field in ("audience_type", "audience_plan", "audience_seller_ids", "active", "system_key", "period_end"):
             n.pop(field, None)
     return {"unread_count": unread_count, "notifications": notifications}
@@ -1961,12 +1982,14 @@ def _seller_summary(user: Dict[str, Any], catalogue: Dict[str, Any]) -> Dict[str
         "is_suspended": bool(user.get("is_suspended")),
         "shop_paused": bool(user.get("shop_paused")),
         "has_pin": bool(user.get("pin_hash")),
+        "last_seen_at": user.get("last_seen_at"),
     }
 
 @api.get("/admin/sellers")
 async def admin_list_sellers(
     q: Optional[str] = None, plan: Optional[str] = None, expiring_within_days: Optional[int] = None,
-    suspended: Optional[bool] = None, paused: Optional[bool] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin),
+    suspended: Optional[bool] = None, paused: Optional[bool] = None,
+    ended_days: Optional[int] = None, limit: int = 50, offset: int = 0, s: Dict[str, Any] = Depends(require_admin),
 ):
     """`plan`, `expiring_within_days`, and `suspended` back the admin
     dashboard's drill-down links (tap "Standard: 12 sellers", or "Expiring
@@ -1990,9 +2013,14 @@ async def admin_list_sellers(
         cutoff = (now + timedelta(days=expiring_within_days)).isoformat()
         query["subscription.status"] = {"$in": [entitlement.ACTIVE, entitlement.GRACE_PERIOD]}
         query["subscription.period_end"] = {"$ne": None, "$gte": now.isoformat(), "$lte": cutoff}
+    order = ("created_at", -1)
+    if ended_days is not None:  # dormant accounts: plan ended at least this long ago, longest first
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=max(0, ended_days))).isoformat()
+        query["subscription.period_end"] = {"$ne": None, "$lte": cutoff}
+        order = ("subscription.period_end", 1)
     limit = max(1, min(limit, 200))
     total = await db.users.count_documents(query)
-    cur = db.users.find(query, {"_id": 0}).sort("created_at", -1).skip(max(0, offset)).limit(limit)
+    cur = db.users.find(query, {"_id": 0}).sort(*order).skip(max(0, offset)).limit(limit)
     sellers = await cur.to_list(limit)
     catalogue = await plan_store.catalogue(db, include_inactive=True)
     return {"total": total, "sellers": [_seller_summary(u, catalogue) for u in sellers]}
@@ -2143,6 +2171,7 @@ async def admin_stats(s: Dict[str, Any] = Depends(require_admin)):
         "prepared_shops": await db.users.count_documents({"prepared": True}),
         "estimated_mrr_inr": estimated_mrr_inr,
         "expiring_within_30_days": expiring_within_30_days,
+        "plan_ended": await db.users.count_documents({"subscription.period_end": {"$ne": None, "$lte": now.isoformat()}, **REAL_SELLERS}),
         "pending_payment_requests": await db.payment_requests.count_documents({"status": "pending"}),
         "pending_domain_requests": await db.domain_requests.count_documents({"status": "pending"}),
         "active_custom_domains": await db.domain_requests.count_documents({"status": "active"}),

@@ -637,12 +637,13 @@ App,Your free trial ends in {0} day. Tap to upgrade.,आपका फ्री �
 App,Your free trial ends in {0} days. Tap to upgrade.,आपका फ्री ट्रायल {0} दिन में खत्म होगा। अपग्रेड करने के लिए टैप करें।,"Keep {0}. A name, number or amount goes there."
 App,Your free trial ends on {0}. Renew from Plans & Billing to keep your shop open.,आपका फ्री ट्रायल {0} को खत्म होगा। दुकान चालू रखने के लिए प्लान और बिलिंग से रिन्यू करें।,"Keep {0}. A name, number or amount goes there."
 App,Your free trial has ended — your store is offline until you upgrade,आपका फ्री ट्रायल खत्म हो गया है। अपग्रेड करने तक दुकान बंद है,
-App,Your free trial has ended — your storefront is offline. Tap to upgrade.,आपका फ्री ट्रायल खत्म हो गया है और दुकान बंद है। अपग्रेड करने के लिए टैप करें।,
 Shop,Your name,आपका नाम,
 Shop,"Your name, address or note is too long","नाम, पता या नोट बहुत लंबा है",
 App,Your order is on its way,आपका ऑर्डर रास्ते में है,
 App,Your order was cancelled,आपका ऑर्डर रद्द हो गया,
 App,Your order was delivered,आपका ऑर्डर पहुँच गया,
+App,"Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.","आपका प्लान खत्म हो गया है। दुकान बंद है और कुछ बदला नहीं जा सकता, लेकिन सब कुछ सुरक्षित है। खाते के मालिक से प्लान रिन्यू करने को कहें।",
+App,"Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Tap to choose a plan.","आपका प्लान खत्म हो गया है। दुकान बंद है और कुछ बदला नहीं जा सकता, लेकिन सब कुछ सुरक्षित है। प्लान चुनने के लिए टैप करें।",
 App,Your plan has expired. Upgrade from Plans & Billing to keep selling.,आपका प्लान खत्म हो गया है। बेचते रहने के लिए प्लान और बिलिंग से अपग्रेड करें।,
 App,Your plan has room for {0} more products.,आपके प्लान में {0} और प्रोडक्ट की जगह है।,"Keep {0}. A name, number or amount goes there."
 App,Your public storefront,आपकी दुकान का लिंक,

@@ -244,9 +244,9 @@ async def _sellers_csv(_claims) -> str:
         rows.append([
             row["shop_title"], row["handle"], row["mobile_number"], (u.get("shop") or {}).get("email"),
             sub["plan_name"], "Yes" if sub["active"] else "No", _ist(sub["period_end"]),
-            "Yes" if row["is_suspended"] else "No", "Yes" if row["shop_paused"] else "No", u.get("custom_domain"), _ist(row["created_at"]),
+            "Yes" if row["is_suspended"] else "No", "Yes" if row["shop_paused"] else "No", u.get("custom_domain"), _ist(row["created_at"]), _ist(u.get("last_seen_at")),
         ])
-    return commerce.to_csv(["Shop", "Handle", "Mobile", "Email", "Plan", "Active", "Plan ends", "Suspended", "Paused", "Domain", "Joined"], rows)
+    return commerce.to_csv(["Shop", "Handle", "Mobile", "Email", "Plan", "Active", "Plan ends", "Suspended", "Paused", "Domain", "Joined", "Last opened app"], rows)
 
 
 async def _revenue_csv(_claims) -> str:

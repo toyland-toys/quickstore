@@ -20,7 +20,6 @@
  "Plans & Billing": "प्लान और बिलिंग",
  "Your free trial ends in {0} day. Tap to upgrade.": "आपका फ्री ट्रायल {0} दिन में खत्म होगा। अपग्रेड करने के लिए टैप करें।",
  "Your free trial ends in {0} days. Tap to upgrade.": "आपका फ्री ट्रायल {0} दिन में खत्म होगा। अपग्रेड करने के लिए टैप करें।",
- "Your free trial has ended — your storefront is offline. Tap to upgrade.": "आपका फ्री ट्रायल खत्म हो गया है और दुकान बंद है। अपग्रेड करने के लिए टैप करें।",
  "No orders yet. Share your shop link to start receiving orders.": "अभी कोई ऑर्डर नहीं। ऑर्डर पाने के लिए अपनी दुकान का लिंक शेयर करें।",
  "New order #{0}": "नया ऑर्डर #{0}",
  "All": "सभी",
@@ -680,5 +679,7 @@
  "Add a fingerprint or Face ID in your phone's settings first": "पहले फ़ोन की सेटिंग में फ़िंगरप्रिंट या Face ID जोड़ें",
  "Preview only. This shop is not open yet, so it is not taking orders.": "यह सिर्फ़ झलक है। दुकान अभी खुली नहीं है, इसलिए ऑर्डर नहीं लिए जा रहे।",
  "This shop isn't taking orders yet": "यह दुकान अभी ऑर्डर नहीं ले रही है",
- "Your shop is paused. Buyers can't see it right now. Contact support to open it again.": "आपकी दुकान रोकी गई है। ग्राहक इसे अभी नहीं देख सकते। दोबारा खोलने के लिए सपोर्ट से बात करें।"
+ "Your shop is paused. Buyers can't see it right now. Contact support to open it again.": "आपकी दुकान रोकी गई है। ग्राहक इसे अभी नहीं देख सकते। दोबारा खोलने के लिए सपोर्ट से बात करें।",
+ "Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Tap to choose a plan.": "आपका प्लान खत्म हो गया है। दुकान बंद है और कुछ बदला नहीं जा सकता, लेकिन सब कुछ सुरक्षित है। प्लान चुनने के लिए टैप करें।",
+ "Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.": "आपका प्लान खत्म हो गया है। दुकान बंद है और कुछ बदला नहीं जा सकता, लेकिन सब कुछ सुरक्षित है। खाते के मालिक से प्लान रिन्यू करने को कहें।"
 }

@@ -6,11 +6,15 @@ import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { adminApi, useAdmin } from '@/src/api/admin';
-import { ui } from '@/src/components/ui';
+import { Chips, ui } from '@/src/components/ui';
 import { download } from '@/src/utils/download';
 import { notify, confirmAction } from '@/src/utils/alert';
 
 const PAGE_SIZE = 30;
+const ENDED = [
+  { value: '', label: 'All' }, { value: '0', label: 'Plan ended' }, { value: '30', label: 'Ended 30+ days ago' },
+  { value: '90', label: '90+ days' }, { value: '180', label: '180+ days' },
+] as const;
 
 function timeAgo(iso?: string) {
   if (!iso) return '—';
@@ -28,7 +32,7 @@ export default function AdminSellers() {
   useThemeMode();
   const router = useRouter();
   const role = useAdmin()?.role;
-  const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string; paused?: string }>();
+  const params = useLocalSearchParams<{ plan?: string; expiring_within_days?: string; suspended?: string; paused?: string; ended_days?: string }>();
   const [planKeys, setPlanKeys] = useState<string[]>([]);
   const [sellers, setSellers] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
@@ -41,6 +45,7 @@ export default function AdminSellers() {
   const [extendDays, setExtendDays] = useState('');
   const [planDays, setPlanDays] = useState('');
   const [activeFilter, setActiveFilter] = useState<{ label: string; qs: string } | null>(null);
+  const [ended, setEnded] = useState<string>(params.ended_days || '');
   const [lastQ, setLastQ] = useState<string | undefined>(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -48,10 +53,11 @@ export default function AdminSellers() {
     const qs = new URLSearchParams();
     if (q) qs.set('q', q);
     if (activeFilter) new URLSearchParams(activeFilter.qs).forEach((v, k) => qs.set(k, v));
+    if (ended) qs.set('ended_days', ended);
     qs.set('limit', String(PAGE_SIZE));
     qs.set('offset', String(offset));
     return qs.toString();
-  }, [activeFilter]);
+  }, [activeFilter, ended]);
 
   const load = useCallback(async (q?: string) => {
     setLoading(true);
@@ -291,6 +297,8 @@ export default function AdminSellers() {
         />
       </View>
 
+      <View style={{ paddingHorizontal: 16, paddingTop: 10 }}><Chips testID="sellers-ended" options={ENDED} value={ended as any} onChange={v => setEnded(v)} /></View>
+
       {activeFilter ? (
         <View style={styles.filterChipRow}>
           <View style={styles.filterChip}>
@@ -319,6 +327,9 @@ export default function AdminSellers() {
                 <Text style={styles.rowTitle}>{item.shop_title || item.handle || item.mobile_number}</Text>
                 <Text style={styles.rowSub}>{item.mobile_number} · {item.handle ? `/${item.handle}` : 'no handle'}</Text>
                 <Text style={styles.rowSub}>Signed up {timeAgo(item.created_at)}</Text>
+                {item.subscription.active ? null : (
+                  <Text style={[styles.rowSub, { color: theme.color.error }]}>Plan ended {timeAgo(item.subscription.period_end)} · {item.last_seen_at ? `last opened the app ${timeAgo(item.last_seen_at)}` : 'app use not recorded yet'}</Text>
+                )}
               </View>
               {item.is_suspended ? (
                 <View style={[styles.planPill, styles.suspendedPill]}>
@@ -355,6 +366,7 @@ export default function AdminSellers() {
               <Text style={styles.detailSub}>{detail.mobile_number}</Text>
               <Text style={styles.detailSub}>{detail.handle ? `/${detail.handle}` : 'No handle claimed'}</Text>
               <Text style={styles.detailSub}>Joined {timeAgo(detail.created_at)}</Text>
+              <Text style={styles.detailSub}>{detail.last_seen_at ? `Last opened the app ${timeAgo(detail.last_seen_at)}` : 'App use not recorded yet'}</Text>
               {detail.is_suspended ? <Text style={[styles.detailSub, { color: theme.color.error, fontWeight: '700' }]}>Account suspended</Text> : null}
               {detail.shop_paused ? <Text testID="seller-paused" style={[styles.detailSub, { color: theme.color.error, fontWeight: '700' }]}>Shop paused</Text> : null}
 

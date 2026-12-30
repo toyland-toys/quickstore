@@ -76,6 +76,7 @@ export default function Admin() {
                   <StatCard label="Orders" value={stats.total_orders} />
                   <StatCard label="Suspended" value={stats.suspended_sellers} onPress={() => router.push({ pathname: '/admin-sellers', params: { suspended: '1' } })} />
                   {support ? null : <StatCard label="Est. MRR" value={`₹${(stats.estimated_mrr_inr || 0).toLocaleString('en-IN')}`} />}
+                  <StatCard label="Plan ended" value={stats.plan_ended} onPress={() => router.push({ pathname: '/admin-sellers', params: { ended_days: '0' } })} />
                   <StatCard label="Paused shops" value={stats.paused_shops} onPress={() => router.push({ pathname: '/admin-sellers', params: { paused: '1' } })} />
                   <StatCard
                     label="Expiring in 30 days" value={stats.expiring_within_30_days} warn={stats.expiring_within_30_days > 0}

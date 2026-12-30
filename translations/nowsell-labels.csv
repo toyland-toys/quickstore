@@ -637,12 +637,13 @@ App,Your free trial ends in {0} day. Tap to upgrade.,,"Keep {0}. A name, number 
 App,Your free trial ends in {0} days. Tap to upgrade.,,"Keep {0}. A name, number or amount goes there."
 App,Your free trial ends on {0}. Renew from Plans & Billing to keep your shop open.,,"Keep {0}. A name, number or amount goes there."
 App,Your free trial has ended — your store is offline until you upgrade,,
-App,Your free trial has ended — your storefront is offline. Tap to upgrade.,,
 Shop,Your name,,
 Shop,"Your name, address or note is too long",,
 App,Your order is on its way,,
 App,Your order was cancelled,,
 App,Your order was delivered,,
+App,"Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.",,
+App,"Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Tap to choose a plan.",,
 App,Your plan has expired. Upgrade from Plans & Billing to keep selling.,,
 App,Your plan has room for {0} more products.,,"Keep {0}. A name, number or amount goes there."
 App,Your public storefront,,

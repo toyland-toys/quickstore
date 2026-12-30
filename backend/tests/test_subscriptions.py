@@ -198,3 +198,66 @@ class TestDevSubscribe:
         token, _ = _signup(client, "+914444444444")
         r = client.get("/api/billing/me", headers=_auth(token))
         assert r.json()["dev_mode"] is True
+
+
+class TestPlanEnded:
+    """The account is read-only until renewed, and nothing in it is lost."""
+
+    def _seller(self, client, mobile="+919100000001"):
+        body = client.post("/api/auth/verify-otp", json={"mobile_number": mobile, "code": "123456"}).json()
+        h = _auth(body["token"])
+        client.post("/api/handles/claim", json={"handle": "zee" + mobile[-1]}, headers=h)
+        p = client.post("/api/products", json={"title": "Car", "price": 10}, headers=h).json()
+        return body["user"]["id"], h, p["id"]
+
+    def _end(self, uid, days=1):
+        end = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        asyncio.new_event_loop().run_until_complete(
+            server.db.users.update_one({"id": uid}, {"$set": {"subscription.period_end": end}}))
+
+    def test_nothing_can_be_changed_until_renewed(self, client):
+        uid, h, pid = self._seller(client)
+        self._end(uid)
+        changes = [
+            ("POST", "products", {"title": "B", "price": 1}), ("PUT", f"products/{pid}", {"title": "New", "price": 1}),
+            ("PUT", f"products/{pid}/stock", {"stock_qty": 1}), ("DELETE", f"products/{pid}", None),
+            ("POST", "products/import", {"csv": "title,price\nA,1", "dry_run": True}), ("POST", "groups", {"name": "g"}),
+            ("PUT", "me/shop", {"title": "New"}), ("POST", "discounts", {"code": "A10", "kind": "percent", "value": 5}),
+            ("POST", "uploads/presign", {"filename": "a.jpg"}), ("POST", "team/invite", {}), ("POST", "handles/claim", {"handle": "other"}),
+            ("PUT", "orders/x/status", {"status": "Accepted"}),
+        ]
+        for method, path, body in changes:
+            assert client.request(method, f"/api/{path}", json=body, headers=h).status_code == 402, path
+        for path in ("me", "products", "orders", "groups", "billing/me", "notifications", f"products/{pid}"):
+            assert client.get(f"/api/{path}", headers=h).status_code == 200, path
+        assert client.post("/api/auth/set-pin", json={"pin": "1234"}, headers=h).status_code == 200
+        assert client.post("/api/exports", json={"kind": "orders"}, headers=h).status_code == 200
+        assert client.get("/api/shop/zee1").status_code == 503
+
+        r = client.put(f"/api/admin/sellers/{uid}/subscription", json={"plan": "standard"}, headers={"x-admin-pin": "0000"})
+        assert r.status_code == 200
+        assert client.put(f"/api/products/{pid}", json={"title": "New", "price": 1}, headers=h).status_code == 200
+        assert client.get("/api/shop/zee1").status_code == 200
+
+    def test_can_still_pay_or_leave(self, client):
+        uid, h, _ = self._seller(client)
+        self._end(uid)
+        assert client.post("/api/billing/upi/request", json={"plan": "standard", "utr_ref": "UTR123456"}, headers=h).status_code != 402
+        r = client.request("DELETE", "/api/me", json={"confirm_mobile_number": "+919100000001"}, headers=h)
+        assert r.status_code == 200
+
+    def test_can_finish_signing_up(self, client):
+        body = client.post("/api/auth/verify-otp", json={"mobile_number": "+919100000009", "code": "123456"}).json()
+        self._end(body["user"]["id"])
+        assert client.post("/api/handles/claim", json={"handle": "late"}, headers=_auth(body["token"])).status_code == 200
+
+    def test_admin_finds_dormant_accounts(self, client):
+        a, _, _ = self._seller(client, "+919100000001")
+        b, h, _ = self._seller(client, "+919100000002")
+        self._seller(client, "+919100000003")
+        self._end(a, 100), self._end(b, 40)
+        admin = {"x-admin-pin": "0000"}
+        find = lambda d: [s["id"] for s in client.get(f"/api/admin/sellers?ended_days={d}", headers=admin).json()["sellers"]]
+        assert (find(0), find(90), find(180)) == ([a, b], [a], [])
+        assert client.get("/api/admin/stats", headers=admin).json()["plan_ended"] == 2
+        assert client.get(f"/api/admin/sellers/{b}", headers=admin).json()["last_seen_at"]
