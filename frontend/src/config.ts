@@ -154,3 +154,6 @@ export function appOrigin(): string {
   }
   return publicShopOrigin();
 }
+
+/** Paying for a plan is on the website only, so the phone app's page is just about the plan. */
+export const PLAN_TITLE = Platform.OS === 'web' ? 'Plans & Billing' : 'Your plan';

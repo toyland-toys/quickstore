@@ -10,6 +10,7 @@ import { api, clearToken } from '@/src/api/client';
 import { Support, biometricSupport, biometricsOn, setBiometrics } from '@/src/biometrics';
 import { MenuRow, ThemePicker, ui } from '@/src/components/ui';
 import { peek } from '@/src/api/cache';
+import { PLAN_TITLE } from '@/src/config';
 import { useRole } from '@/src/session';
 import { unregisterPush } from '@/src/push';
 
@@ -61,7 +62,7 @@ export default function Settings() {
         {role === 'owner' ? (
           <>
             <MenuRow testID="settings-team-access-btn" icon="people-outline" title="Team" sub="Add people, choose what they can do, or remove them" onPress={() => router.push('/team-access')} />
-            <MenuRow testID="settings-plans-billing-btn" icon="card-outline" title="Plans & Billing" sub="Your current plan and upgrade options" onPress={() => router.push('/plans-billing')} />
+            <MenuRow testID="settings-plans-billing-btn" icon="card-outline" title={PLAN_TITLE} sub="Your current plan" onPress={() => router.push('/plans-billing')} />
             <MenuRow testID="settings-custom-domain-btn" icon="globe-outline" title="Custom domain" sub="Use your own domain instead of a NowSell handle (Enterprise)" onPress={() => router.push('/custom-domain')} />
           </>
         ) : null}

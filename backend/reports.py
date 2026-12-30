@@ -179,7 +179,7 @@ async def import_products(body: ProductImportIn, user=Depends(current_user)):
     with a problem are reported and skipped."""
     status = await core._status_for(user)
     if not status["active"]:
-        raise HTTPException(402, "Your plan has expired. Upgrade from Plans & Billing to keep selling.")
+        raise HTTPException(402, "Your plan has expired. Contact us to keep selling.")
     try:
         rows = commerce.parse_product_csv(body.csv)
     except ValueError as exc:
@@ -213,7 +213,7 @@ async def import_products(body: ProductImportIn, user=Depends(current_user)):
     if room is not None and len(docs) > room:
         raise HTTPException(
             402, f"Your {status['plan_name']} plan has room for {room} more products and this file has {len(docs)}. "
-            "Upgrade from Plans & Billing or upload fewer.",
+            "Contact us for a bigger plan, or upload fewer.",
         )
     groups = {g["name"].lower(): g["id"] async for g in core.db.groups.find({"seller_id": user["id"]}, {"_id": 0})}
     for i, (doc, name) in enumerate(docs):

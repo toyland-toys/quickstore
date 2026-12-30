@@ -38,7 +38,6 @@ export default function AdminPaymentSettings() {
   const [paypalId, setPaypalId] = useState('');
   const [paypalSecret, setPaypalSecret] = useState('');
   const [paypalTest, setPaypalTest] = useState(false);
-  const [inApp, setInApp] = useState(true);
 
   const showPaypal = (s: any) => setPaypal({ set: s.paypal_set, last4: s.paypal_client_id_last4, sandbox: s.paypal_sandbox });
   const savePaypal = async () => {
@@ -54,11 +53,6 @@ export default function AdminPaymentSettings() {
       try { showPaypal(await adminApi('/admin/payment-settings', { method: 'PUT', body: { clear_paypal: true } })); } catch (e: any) { notify('Could not remove', e.message); }
     },
   });
-  const changeInApp = async (on: boolean) => {
-    setInApp(on);
-    try { await adminApi('/admin/payment-settings', { method: 'PUT', body: { pay_in_app: on } }); } catch (e: any) { setInApp(!on); notify('Could not save', e.message); }
-  };
-
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -70,7 +64,6 @@ export default function AdminPaymentSettings() {
       setStripeKeyLast4(s.stripe_secret_key_last4);
       setStripeWebhookSet(s.stripe_webhook_secret_set);
       showPaypal(s);
-      setInApp(s.pay_in_app);
     } catch (e: any) {
       notify('Could not load payment settings', e.message);
     } finally { setLoading(false); }
@@ -181,15 +174,7 @@ export default function AdminPaymentSettings() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.sectionTitle}>Pay buttons in the phone app</Text>
-            <Text style={[styles.helper, { marginBottom: 0 }]}>Off: the phone app only offers to contact you, and sellers pay on the website. Google and Apple have rules about payments inside apps.</Text>
-          </View>
-          <Switch testID="pay-in-app" accessibilityLabel="Pay buttons in the phone app" value={inApp} onValueChange={changeInApp} />
-        </View>
-
-        <View style={styles.divider} />
+        <Text style={styles.helper}>Sellers pay for plans on the website, after signing in there. The phone app has no payment buttons or prices, because Google and Apple have rules about payments inside apps.</Text>
 
         <Text style={styles.sectionTitle}>UPI (India)</Text>
         <Text style={styles.helper}>

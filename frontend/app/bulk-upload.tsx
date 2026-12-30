@@ -3,7 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { theme, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
-import { apiUrl } from '@/src/config';
+import { PLAN_TITLE, apiUrl } from '@/src/config';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { Screen, ui } from '@/src/components/ui';
 import { Text } from '@/src/i18n';
@@ -70,7 +70,7 @@ export default function BulkUpload() {
             {tooMany ? <Text style={{ color: theme.color.error, marginTop: 14 }}>{`Your plan has room for ${check.room} more products.`}</Text> : null}
             <View style={{ height: 16 }} />
             {tooMany
-              ? <PrimaryButton testID="bulk-upgrade" title="See plans" onPress={() => router.push('/plans-billing')} />
+              ? <PrimaryButton testID="bulk-upgrade" title={PLAN_TITLE} onPress={() => router.push('/plans-billing')} />
               : <PrimaryButton testID="bulk-add" title={check.ready === 1 ? 'Add 1 product' : `Add ${check.ready} products`} disabled={!check.ready} loading={busy} onPress={() => send(file.csv, false)} />}
           </View>
         ) : null}

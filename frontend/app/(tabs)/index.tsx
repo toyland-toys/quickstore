@@ -1,12 +1,12 @@
 import React, { useCallback, useState } from 'react';
-import { View, ScrollView, Pressable, RefreshControl } from 'react-native';
+import { View, ScrollView, Pressable, RefreshControl, Platform } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api, workInShop } from '@/src/api/client';
-import { publicShopOriginDisplay } from '@/src/config';
+import { PLAN_TITLE, publicShopOriginDisplay } from '@/src/config';
 import { money, useRole } from '@/src/session';
 import { HOME, loadHome } from '@/src/api/ahead';
 import { peek } from '@/src/api/cache';
@@ -110,7 +110,7 @@ export default function Home() {
           <Pressable
             testID="home-trial-banner"
             disabled={role !== 'owner'}
-            onPress={() => router.push('/plans-billing')}
+            onPress={() => router.push(Platform.OS === 'web' ? '/plans-billing' : '/support')}
             style={[styles.trialBanner, !sub.active && styles.trialBannerExpired]}
           >
             <Ionicons
@@ -120,10 +120,10 @@ export default function Home() {
             />
             <Text style={[styles.trialBannerText, !sub.active && styles.trialBannerTextExpired]}>
               {sub.active
-                ? `Your free trial ends in ${sub.days_left} day${sub.days_left === 1 ? '' : 's'}. Tap to upgrade.`
+                ? `Your free trial ends in ${sub.days_left} day${sub.days_left === 1 ? '' : 's'}. Contact us to keep your shop open.`
                 : role === 'owner'
-                  ? 'Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Tap to choose a plan.'
-                  : 'Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.'}
+                  ? 'Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Contact us to open it again.'
+                  : 'Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to contact us.'}
             </Text>
             <Ionicons name="chevron-forward" size={16} color={theme.color.onSurfaceMuted} />
           </Pressable>
@@ -151,7 +151,7 @@ export default function Home() {
             <MenuRow testID="home-discounts-btn" icon="pricetag-outline" title="Discount codes" onPress={() => router.push('/discounts')} />
             <MenuRow testID="home-reviews-btn" icon="star-outline" title="Reviews" onPress={() => router.push('/reviews')} />
             <MenuRow testID="home-visitors-btn" icon="people-outline" title="Visitors" onPress={() => router.push('/visitors')} />
-            {role === 'owner' ? <MenuRow testID="home-plans-billing-btn" icon="card-outline" title="Plans & Billing" onPress={() => router.push('/plans-billing')} /> : null}
+            {role === 'owner' ? <MenuRow testID="home-plans-billing-btn" icon="card-outline" title={PLAN_TITLE} onPress={() => router.push('/plans-billing')} /> : null}
           </>
         )}
 

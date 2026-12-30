@@ -171,11 +171,6 @@ class TestWhatTheAppOffers:
         assert ok(client.get("/api/billing/me", headers=signup(client, "+919100000001")))["pays_in"] == "INR"
         assert ok(client.get("/api/billing/me", headers=signup(client, "+14155550123")))["pays_in"] == "USD"
 
-    def test_admin_can_turn_paying_in_the_app_off(self, client):
-        assert ok(client.get("/api/billing/payment-methods"))["in_app"] is True
-        ok(client.put("/api/admin/payment-settings", json={"pay_in_app": False}, headers=A))
-        assert ok(client.get("/api/billing/payment-methods"))["in_app"] is False
-
     def test_upi_qr_and_status(self, client):
         ok(client.put("/api/admin/payment-settings", json={"upi_vpa": "nowsell@okaxis", "upi_payee_name": "NowSell"}, headers=A))
         h = signup(client, "+919100000001")

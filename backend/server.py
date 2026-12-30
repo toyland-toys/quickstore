@@ -302,7 +302,7 @@ def _check_plan(user: Dict[str, Any], method: str, path: str) -> None:
         return
     if call == "POST /handles/claim" and not user.get("handle"):
         return  # part of signing up; without it they'd never reach the billing page
-    raise HTTPException(402, "Your plan has ended, so nothing can be changed. Choose a plan in Plans & Billing to carry on.")
+    raise HTTPException(402, "Your plan has ended, so nothing can be changed. Contact us to open it again.")
 
 async def current_user(request: Request, cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> Dict[str, Any]:
     if not cred:
@@ -554,7 +554,6 @@ def _payment_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
         "paypal_client_id": settings.get("paypal_client_id") or "",
         "paypal_secret": settings.get("paypal_secret") or "",
         "paypal_sandbox": bool(settings.get("paypal_sandbox")),
-        "pay_in_app": settings.get("pay_in_app", True),
     }
 
 def new_shop(title: str = "", whatsapp_number: str = "") -> Dict[str, Any]:
@@ -832,7 +831,7 @@ class DomainRequestIn(BaseModel):
 async def create_domain_request(body: DomainRequestIn, user=Depends(current_user)):
     status = await _status_for(user)
     if "custom_domain" not in status["extras"]:
-        raise HTTPException(402, "Custom domains are an Enterprise feature. Upgrade from Plans & Billing to request one.")
+        raise HTTPException(402, "Custom domains are an Enterprise feature. Contact us to change your plan.")
     domain = _normalize_domain(body.domain)
     if not _DOMAIN_RE.match(domain):
         raise HTTPException(400, "Enter a valid domain, e.g. www.zeetoys.com")
@@ -1061,7 +1060,7 @@ def _status_for_stock(stock: Optional[int], previous: Optional[int], status: str
 async def create_product(body: ProductIn, user=Depends(current_user)):
     status = await _status_for(user)
     if not status["active"]:
-        raise HTTPException(402, "Your plan has expired. Upgrade from Plans & Billing to keep selling.")
+        raise HTTPException(402, "Your plan has expired. Contact us to keep selling.")
     limit = status["product_limit"]
     if limit is not None:
         existing = await db.products.count_documents({"seller_id": user["id"]})
@@ -1069,7 +1068,7 @@ async def create_product(body: ProductIn, user=Depends(current_user)):
             raise HTTPException(
                 402,
                 f"Your {status['plan_name']} plan allows up to {limit} products. "
-                "Upgrade from Plans & Billing to add more.",
+                "Contact us for a bigger plan.",
             )
     doc = _prepare_product_doc(body, user)
     doc.update({
@@ -1605,7 +1604,7 @@ async def list_visitors(user=Depends(current_user)):
         raise HTTPException(
             402,
             "Visitor analytics is available on the Business and Enterprise plans. "
-            "Upgrade from Plans & Billing to see who's visiting your store.",
+            "Contact us to change your plan.",
         )
     limit = VISITOR_HISTORY_LIMIT.get(status["plan"], 50)
     cur = db.visitors.find({"seller_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(limit)
@@ -1710,7 +1709,6 @@ class AdminPaymentSettingsUpdate(BaseModel):
     paypal_secret: Optional[str] = Field(None, max_length=200)
     paypal_sandbox: bool = False  # PayPal's test site; saved together with the keys
     clear_paypal: bool = False
-    pay_in_app: Optional[bool] = None  # off: the phone app only offers to contact us
 
 def _payment_settings_view(settings: Dict[str, Any]) -> Dict[str, Any]:
     """The admin-facing shape -- never echoes a Stripe secret back, only
@@ -1727,7 +1725,6 @@ def _payment_settings_view(settings: Dict[str, Any]) -> Dict[str, Any]:
         "paypal_set": bool(pay["paypal_client_id"] and pay["paypal_secret"]),
         "paypal_client_id_last4": pay["paypal_client_id"][-4:] or None,
         "paypal_sandbox": pay["paypal_sandbox"],
-        "pay_in_app": pay["pay_in_app"],
     }
 
 @api.get("/admin/payment-settings")
@@ -1770,8 +1767,6 @@ async def admin_update_payment_settings(body: AdminPaymentSettingsUpdate, s: Dic
         except plan_payments.PayPalError as exc:
             raise HTTPException(400, str(exc))
         update.update({"paypal_client_id": client_id, "paypal_secret": secret, "paypal_sandbox": body.paypal_sandbox})
-    if body.pay_in_app is not None:
-        update["pay_in_app"] = body.pay_in_app
     if update:
         await db.settings.update_one({"id": "global"}, {"$set": update})
     return _payment_settings_view(await get_settings())
@@ -2663,7 +2658,7 @@ async def billing_payment_methods():
     pay = _payment_settings(await get_settings())
     return {
         "upi_available": bool(pay["upi_vpa"]), "stripe_available": bool(pay["stripe_secret_key"]),
-        "paypal_available": bool(pay["paypal_client_id"] and pay["paypal_secret"]), "in_app": pay["pay_in_app"],
+        "paypal_available": bool(pay["paypal_client_id"] and pay["paypal_secret"]),
     }
 
 @api.get("/billing/upi/details")
@@ -2816,7 +2811,6 @@ async def admin_reject_payment_request(request_id: str, s: Dict[str, Any] = Depe
 class StripeCheckoutRequest(BaseModel):
     plan: str
     coupon_code: Optional[str] = None
-    web: bool = False
 
 @api.post("/billing/stripe/checkout")
 async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, user=Depends(current_user)):
@@ -2824,7 +2818,7 @@ async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, 
     if not pay["stripe_secret_key"]:
         raise HTTPException(400, "Stripe is not configured")
     price = await plan_payments.price_usd(body.plan, body.coupon_code)
-    base, web = _absolute_url(request, "/api/billing/stripe"), "?web=1" if body.web else ""
+    base = _absolute_url(request, "/api/billing/stripe")
     try:
         checkout_url = payments.create_checkout_session(
             plan=body.plan,
@@ -2833,22 +2827,22 @@ async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, 
             seller_id=user["id"],
             coupon_code=price["coupon"],
             secret_key=pay["stripe_secret_key"],
-            success_url=f"{base}/success{web}",
-            cancel_url=f"{base}/cancel{web}",
+            success_url=f"{base}/success",
+            cancel_url=f"{base}/cancel",
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return {"checkout_url": checkout_url}
 
 @api.get("/billing/stripe/success", response_class=HTMLResponse)
-async def stripe_checkout_success(request: Request):
+async def stripe_checkout_success():
     # Cosmetic only -- the webhook below is what actually grants the plan,
     # so this page just tells the seller to go back to the app.
-    return plan_payments.payment_page(request, "Payment received", "Your plan turns on within a minute.")
+    return plan_payments.payment_page("Payment received", "Your plan turns on within a minute.")
 
 @api.get("/billing/stripe/cancel", response_class=HTMLResponse)
-async def stripe_checkout_cancel(request: Request):
-    return plan_payments.payment_page(request, "Payment cancelled", "No charge was made.")
+async def stripe_checkout_cancel():
+    return plan_payments.payment_page("Payment cancelled", "No charge was made.")
 
 @api.post("/billing/stripe/webhook")
 async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Header(None, alias="Stripe-Signature")):

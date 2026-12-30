@@ -26,16 +26,12 @@ def _paypal(pay: Dict[str, Any]) -> PayPal:
     return PayPal(pay["paypal_client_id"], pay["paypal_secret"], pay["paypal_sandbox"])
 
 
-def payment_page(request: Request, title: str, text: str) -> HTMLResponse:
-    """Opened inside the app, it is closed with the browser's own button. On the
-    website it leads back."""
-    back = "<p><a href='/plans-billing'>Back to Plans &amp; Billing</a></p>" if request.query_params.get("web") \
-        else "<p>Close this page to go back to NowSell.</p>"
+def payment_page(title: str, text: str) -> HTMLResponse:
     return HTMLResponse(
         "<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<meta name='robots' content='noindex'><title>NowSell</title><style>:root{color-scheme:light dark}"
         "body{font:17px/1.5 system-ui,sans-serif;text-align:center;max-width:420px;margin:0 auto;padding:72px 24px}h1{font-size:26px}</style>"
-        f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p>{back}</html>",
+        f"<h1>{html.escape(title)}</h1><p>{html.escape(text)}</p><p><a href='/plans-billing'>Back to Plans &amp; Billing</a></p></html>",
         headers={"Cache-Control": "no-store"},
     )
 
@@ -57,7 +53,6 @@ async def price_usd(plan_key: str, coupon: Optional[str]) -> Dict[str, Any]:
 class PayPalCheckoutIn(BaseModel):
     plan: str
     coupon_code: Optional[str] = None
-    web: bool = False
 
 
 @api.post("/billing/paypal/checkout")
@@ -65,11 +60,10 @@ async def paypal_checkout(body: PayPalCheckoutIn, request: Request, user=Depends
     client = _paypal(core._payment_settings(await core.get_settings()))
     price = await price_usd(body.plan, body.coupon_code)
     ref, base = gen_id(), f"{core._public_base(request)}/api/billing/paypal"
-    web = "?web=1" if body.web else ""
     try:
         order = await client.create(
             ref=ref, amount=price["amount"], name=f"NowSell {price['plan']['name']} plan (1 year)",
-            return_url=f"{base}/return{web}", cancel_url=f"{base}/cancel{web}",
+            return_url=f"{base}/return", cancel_url=f"{base}/cancel",
         )
     except PayPalError as exc:
         raise HTTPException(502, str(exc))
@@ -118,12 +112,12 @@ async def settle(row: Dict[str, Any]) -> str:
 
 
 @api.get("/billing/paypal/return", response_class=HTMLResponse)
-async def paypal_return(request: Request, token: str = ""):
+async def paypal_return(token: str = ""):
     """PayPal sends the seller here after they approve. `token` is its order id;
     knowing one only lets you ask PayPal about it again."""
     row = await core.db.paypal_orders.find_one({"id": token}, {"_id": 0}) if re.fullmatch(r"[A-Z0-9]{6,40}", token) else None
     if not row:
-        return payment_page(request, "Payment not found", "If you paid, contact us and we'll look into it.")
+        return payment_page("Payment not found", "If you paid, contact us and we'll look into it.")
     try:
         state = await settle(row)
     except (PayPalError, HTTPException):
@@ -134,12 +128,12 @@ async def paypal_return(request: Request, token: str = ""):
         "pending": ("PayPal is checking your payment", "Your plan turns on as soon as PayPal confirms it."),
         "review": ("We're checking your payment", "Contact us if your plan isn't active within a day."),
     }.get(state, ("Payment not completed", "You can try again from Plans & Billing."))
-    return payment_page(request, title, text)
+    return payment_page(title, text)
 
 
 @api.get("/billing/paypal/cancel", response_class=HTMLResponse)
-async def paypal_cancel(request: Request):
-    return payment_page(request, "Payment cancelled", "No charge was made.")
+async def paypal_cancel():
+    return payment_page("Payment cancelled", "No charge was made.")
 
 
 async def settle_for(seller_id: str) -> None:

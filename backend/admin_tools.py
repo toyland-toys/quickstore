@@ -86,7 +86,7 @@ _LOGGED_VALUES = {
     "plan", "days", "suspended", "otp_provider", "order_sms_enabled", "text", "priority", "audience_type",
     "audience_plan", "name", "price_inr_year", "price_usd_year", "product_limit", "percent_off", "kind",
     "app_store_url", "play_store_url", "role", "enabled", "language", "paused", "handle", "title", "mobile_number",
-    "pay_in_app", "paypal_sandbox",
+    "paypal_sandbox",
 }
 
 
@@ -362,9 +362,9 @@ async def sync_expiry_reminder(user: Dict[str, Any]) -> Optional[str]:
     name = "free trial" if user["subscription"].get("plan", plans.FREE) == plans.FREE else f"{plan['name']} plan"
     day = datetime.fromisoformat(end).astimezone(commerce.IST).strftime("%d %b %Y").lstrip("0")
     if due == 0:
-        text = f"Your {name} ended on {day} and your shop is offline. Renew from Plans & Billing to open it again."
+        text = f"Your {name} ended on {day} and your shop is offline. Contact us to open it again."
     else:
-        text = f"Your {name} ends on {day}. Renew from Plans & Billing to keep your shop open."
+        text = f"Your {name} ends on {day}. Contact us to keep your shop open."
     res = await core.db.notifications.update_one({"system_key": key}, {"$setOnInsert": {
         "id": gen_id(), "text": text, "priority": "critical" if due <= 7 else "standard", "audience_type": "sellers",
         "audience_plan": None, "audience_seller_ids": [user["id"]], "active": True, "created_at": now_iso(),

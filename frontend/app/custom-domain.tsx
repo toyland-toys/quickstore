@@ -6,6 +6,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
+import { PLAN_TITLE } from '@/src/config';
 import { FormField } from '@/src/components/FormField';
 import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { notify, confirmAction } from '@/src/utils/alert';
@@ -109,7 +110,7 @@ export default function CustomDomain() {
               Mapping your own domain (e.g. www.zeetoys.com) instead of a NowSell handle is available on the
               Enterprise plan.
             </Text>
-            <PrimaryButton testID="custom-domain-upgrade" title="View Plans & Billing" onPress={() => router.push('/plans-billing')} />
+            <PrimaryButton testID="custom-domain-upgrade" title={PLAN_TITLE} onPress={() => router.push('/plans-billing')} />
           </View>
         ) : (
           <>
