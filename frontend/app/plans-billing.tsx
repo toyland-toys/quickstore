@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { View, Pressable, ScrollView, ActivityIndicator, Linking } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Platform, View, Pressable, ScrollView, ActivityIndicator } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -8,6 +8,8 @@ import { theme, themed, useThemeMode } from '@/src/theme';
 import { api } from '@/src/api/client';
 import { notify } from '@/src/utils/alert';
 import { FormField } from '@/src/components/FormField';
+import { Chips } from '@/src/components/ui';
+import { openInApp } from '@/src/utils/openInApp';
 
 type Plan = {
   name: string;
@@ -16,6 +18,7 @@ type Plan = {
   is_free?: boolean;
   price_inr_month: number;
   price_inr_year: number;
+  price_usd_month: number;
   price_usd_year: number;
   extras: string[];
 };
@@ -26,6 +29,9 @@ const EXTRA_LABEL: Record<string, string> = {
   priority_support: 'Priority support',
 };
 
+type Currency = 'INR' | 'USD';
+const PAY_FROM = [{ value: 'INR', label: 'India (₹)' }, { value: 'USD', label: 'Other countries ($)' }] as const;
+
 export default function PlansBilling() {
   useThemeMode();
   const router = useRouter();
@@ -33,10 +39,13 @@ export default function PlansBilling() {
   const [current, setCurrent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [switching, setSwitching] = useState<string | null>(null);
-  const [paymentMethods, setPaymentMethods] = useState<{ upi_available: boolean; stripe_available: boolean }>({
-    upi_available: false, stripe_available: false,
+  const [paymentMethods, setPaymentMethods] = useState({
+    upi_available: false, stripe_available: false, paypal_available: false, in_app: true,
   });
-  const [stripeLoading, setStripeLoading] = useState<string | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Currency | null>(null);
+  // Set while a payment page is open, so coming back checks whether it went through.
+  const paying = useRef(false);
   const [couponCode, setCouponCode] = useState('');
 
   const load = useCallback(async () => {
@@ -69,22 +78,44 @@ export default function PlansBilling() {
     }
   };
 
-  const payViaStripe = async (planKey: string) => {
-    setStripeLoading(planKey);
+  // The card gateway tells the server a few seconds after the seller has paid.
+  useEffect(() => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const app = AppState.addEventListener('change', state => {
+      if (state !== 'active' || !paying.current) return;
+      paying.current = false;
+      for (const wait of [0, 4000, 10000]) timers.push(setTimeout(() => { api('/billing/me').then(setCurrent).catch(() => {}); }, wait));
+    });
+    return () => { app.remove(); timers.forEach(clearTimeout); };
+  }, []);
+
+  const payOnline = async (planKey: string, method: 'paypal' | 'stripe') => {
+    setOpening(`${method}-${planKey}`);
     try {
-      const res: any = await api('/billing/stripe/checkout', {
+      const res: any = await api(`/billing/${method}/checkout`, {
         method: 'POST',
-        body: { plan: planKey, coupon_code: couponCode.trim() || null },
+        body: { plan: planKey, coupon_code: couponCode.trim() || null, web: Platform.OS === 'web' },
       });
-      Linking.openURL(res.checkout_url).catch(() => notify('Could not open checkout', 'Try again in a browser.'));
+      paying.current = true;
+      await openInApp(res.checkout_url);
+      // An iPhone only gets here once the page is closed; Android tells us through AppState.
+      if (Platform.OS === 'ios') { paying.current = false; await load(); }
     } catch (e: any) {
-      notify('Could not start checkout', e.message);
+      paying.current = false;
+      notify('Could not start the payment', e.message);
     } finally {
-      setStripeLoading(null);
+      setOpening(null);
     }
   };
 
-  const canPay = paymentMethods.upi_available || paymentMethods.stripe_available;
+  const currency: Currency = picked || current?.pays_in || 'INR';
+  const allowed = Platform.OS === 'web' || paymentMethods.in_app;
+  const upi = allowed && currency === 'INR' && paymentMethods.upi_available;
+  const paypal = allowed && currency === 'USD' && paymentMethods.paypal_available;
+  const card = allowed && currency === 'USD' && paymentMethods.stripe_available;
+  const canPay = upi || paypal || card;
+  const price = (inr: number, usd: number) => (currency === 'INR' ? `₹${inr.toLocaleString('en-IN')}` : `$${usd.toLocaleString('en-US')}`);
+  const unsettled = current?.unsettled;
   const planKeys = plans
     ? Object.keys(plans).sort((a, b) =>
         Number(!!plans[b].is_free) - Number(!!plans[a].is_free) || plans[a].price_inr_month - plans[b].price_inr_month)
@@ -143,6 +174,21 @@ export default function PlansBilling() {
         </View>
       ) : null}
 
+      {unsettled ? (
+        <View testID="plans-unsettled" style={[styles.devBanner, { marginTop: 12, marginBottom: 0 }]}>
+          <Ionicons name={unsettled.state === 'pending' ? 'time-outline' : 'alert-circle-outline'} size={18} color={theme.color.warning} />
+          <Text style={[styles.devBannerText, { fontSize: 13 }]}>
+            {unsettled.state === 'pending'
+              ? "We're checking your payment. Your plan turns on once it is confirmed, so there is no need to pay again."
+              : 'We could not find your last UPI payment. Check the reference number and send it again, or contact us.'}
+          </Text>
+        </View>
+      ) : null}
+
+      <View style={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: canPay ? 10 : 0 }}>
+        <Chips testID="pay-from" options={PAY_FROM} value={currency} onChange={setPicked} />
+      </View>
+
       {canPay ? (
         <View style={{ paddingHorizontal: 16 }}>
           <FormField
@@ -172,8 +218,8 @@ export default function PlansBilling() {
                 <Text style={styles.planPrice}>Free for {plan.duration_days} days</Text>
               ) : (
                 <>
-                  <Text style={styles.planPrice}>₹{plan.price_inr_month}<Text style={styles.planPriceSub}>/month</Text></Text>
-                  <Text style={styles.planPriceNote}>Billed annually at ₹{plan.price_inr_year.toLocaleString('en-IN')}/year</Text>
+                  <Text style={styles.planPrice}>{price(plan.price_inr_month, plan.price_usd_month)}<Text style={styles.planPriceSub}>/month</Text></Text>
+                  <Text style={styles.planPriceNote}>Billed annually at {price(plan.price_inr_year, plan.price_usd_year)}/year</Text>
                 </>
               )}
 
@@ -207,49 +253,33 @@ export default function PlansBilling() {
                 </Pressable>
               ) : null}
 
-              {!isFree && canPay ? (
+              {isFree ? null : (
                 <View style={styles.altPayRow}>
-                  <Text style={styles.altPayLabel}>
-                    {isCurrent ? 'Renew for 1 year. Any time you have left is kept.' : 'Get 1 year of this plan, starting today'}
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-                    {paymentMethods.upi_available && (
-                      <Pressable
-                        testID={`pay-upi-${key}`}
-                        style={styles.altPayBtn}
-                        onPress={() => router.push({ pathname: '/pay-upi', params: { plan: key, coupon: couponCode.trim() || undefined } })}
-                      >
-                        <Text style={styles.altPayBtnText}>{isCurrent ? 'Renew with UPI' : 'Pay with UPI'}</Text>
-                      </Pressable>
-                    )}
-                    {paymentMethods.stripe_available && (
-                      <Pressable
-                        testID={`pay-stripe-${key}`}
-                        style={[styles.altPayBtn, stripeLoading === key && { opacity: 0.6 }]}
-                        onPress={() => payViaStripe(key)}
-                        disabled={stripeLoading !== null}
-                      >
-                        {stripeLoading === key ? (
-                          <ActivityIndicator color={theme.color.onBrand} />
-                        ) : (
-                          <Text style={styles.altPayBtnText}>{isCurrent ? 'Renew by card' : 'Pay by card'} (${plan.price_usd_year})</Text>
-                        )}
-                      </Pressable>
-                    )}
-                  </View>
+                  {canPay ? (
+                    <Text style={styles.altPayLabel}>
+                      {isCurrent ? 'Renew for 1 year. Any time you have left is kept.' : 'Get 1 year of this plan, starting today'}
+                    </Text>
+                  ) : null}
+                  {upi ? <PayButton id={`pay-upi-${key}`} title="Pay with UPI" onPress={() => router.push({ pathname: '/pay-upi', params: { plan: key, coupon: couponCode.trim() || undefined } })} /> : null}
+                  {paypal ? <PayButton id={`pay-paypal-${key}`} title="Pay with PayPal" busy={opening === `paypal-${key}`} disabled={!!opening} onPress={() => payOnline(key, 'paypal')} /> : null}
+                  {card ? <PayButton id={`pay-stripe-${key}`} title="Pay by card" busy={opening === `stripe-${key}`} disabled={!!opening} onPress={() => payOnline(key, 'stripe')} /> : null}
+                  <PayButton id={`plan-support-${key}`} plain={canPay} title={isCurrent ? 'Contact us to renew' : 'Contact us to upgrade'} onPress={() => router.push('/support')} />
                 </View>
-              ) : null}
-
-              {!isFree && !canPay ? (
-                <Pressable testID={`plan-support-${key}`} style={styles.upgradeBtn} onPress={() => router.push('/support')}>
-                  <Text style={styles.upgradeBtnText}>{isCurrent ? 'Contact us to renew' : 'Contact us to upgrade'}</Text>
-                </Pressable>
-              ) : null}
+              )}
             </View>
           );
         })}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function PayButton({ id, title, onPress, busy, disabled, plain }: { id: string; title: string; onPress: () => void; busy?: boolean; disabled?: boolean; plain?: boolean }) {
+  useThemeMode();
+  return (
+    <Pressable testID={id} onPress={onPress} disabled={disabled} style={[styles.payBtn, plain && styles.payBtnPlain, disabled && { opacity: 0.6 }]}>
+      {busy ? <ActivityIndicator color={theme.color.onBrand} /> : <Text style={[styles.payBtnText, plain && { color: theme.color.brand }]}>{title}</Text>}
+    </Pressable>
   );
 }
 
@@ -279,6 +309,7 @@ const styles = themed(() => ({
   upgradeBtnText: { color: theme.color.onBrand, fontWeight: '700' },
   altPayRow: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: theme.color.border },
   altPayLabel: { fontSize: 12, color: theme.color.onSurfaceMuted },
-  altPayBtn: { flex: 1, backgroundColor: theme.color.brand, borderRadius: 10, minHeight: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
-  altPayBtnText: { color: theme.color.onBrand, fontWeight: '700', fontSize: 13, textAlign: 'center' },
+  payBtn: { marginTop: 10, backgroundColor: theme.color.brand, borderRadius: 12, minHeight: 46, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  payBtnPlain: { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.color.border },
+  payBtnText: { color: theme.color.onBrand, fontWeight: '700', fontSize: 14, textAlign: 'center' },
 }));

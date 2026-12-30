@@ -681,5 +681,19 @@
  "This shop isn't taking orders yet": "यह दुकान अभी ऑर्डर नहीं ले रही है",
  "Your shop is paused. Buyers can't see it right now. Contact support to open it again.": "आपकी दुकान रोकी गई है। ग्राहक इसे अभी नहीं देख सकते। दोबारा खोलने के लिए सपोर्ट से बात करें।",
  "Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Tap to choose a plan.": "आपका प्लान खत्म हो गया है। दुकान बंद है और कुछ बदला नहीं जा सकता, लेकिन सब कुछ सुरक्षित है। प्लान चुनने के लिए टैप करें।",
- "Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.": "आपका प्लान खत्म हो गया है। दुकान बंद है और कुछ बदला नहीं जा सकता, लेकिन सब कुछ सुरक्षित है। खाते के मालिक से प्लान रिन्यू करने को कहें।"
+ "Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.": "आपका प्लान खत्म हो गया है। दुकान बंद है और कुछ बदला नहीं जा सकता, लेकिन सब कुछ सुरक्षित है। खाते के मालिक से प्लान रिन्यू करने को कहें।",
+ "Could not open the app": "ऐप नहीं खुला",
+ "Scan with any UPI app and enter ₹{0}": "किसी भी UPI ऐप से स्कैन करें और ₹{0} डालें",
+ "Scan with any UPI app. The amount is filled in.": "किसी भी UPI ऐप से स्कैन करें। रकम पहले से भरी है।",
+ "Pay with PhonePe": "PhonePe से भुगतान करें",
+ "Another UPI app": "दूसरा UPI ऐप",
+ "PhonePe is not on this phone. Use another UPI app, or scan the QR code from another phone.": "इस फ़ोन में PhonePe नहीं है। दूसरा UPI ऐप इस्तेमाल करें, या दूसरे फ़ोन से QR कोड स्कैन करें।",
+ "No UPI app was found. Pay to the UPI ID above, or scan the QR code from another phone.": "कोई UPI ऐप नहीं मिला। ऊपर दी गई UPI ID पर भुगतान करें, या दूसरे फ़ोन से QR कोड स्कैन करें।",
+ "India (₹)": "भारत (₹)",
+ "Other countries ($)": "दूसरे देश ($)",
+ "Could not start the payment": "भुगतान शुरू नहीं हो सका",
+ "We're checking your payment. Your plan turns on once it is confirmed, so there is no need to pay again.": "हम आपका भुगतान जाँच रहे हैं। पक्का होते ही प्लान चालू हो जाएगा, दोबारा भुगतान न करें।",
+ "We could not find your last UPI payment. Check the reference number and send it again, or contact us.": "आपका पिछला UPI भुगतान नहीं मिला। रेफ़रेंस नंबर जाँचकर दोबारा भेजें, या हमसे संपर्क करें।",
+ "Billed annually at {0}/year": "सालाना बिल {0}/साल",
+ "Pay with PayPal": "PayPal से भुगतान करें"
 }

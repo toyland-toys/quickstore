@@ -86,6 +86,7 @@ _LOGGED_VALUES = {
     "plan", "days", "suspended", "otp_provider", "order_sms_enabled", "text", "priority", "audience_type",
     "audience_plan", "name", "price_inr_year", "price_usd_year", "product_limit", "percent_off", "kind",
     "app_store_url", "play_store_url", "role", "enabled", "language", "paused", "handle", "title", "mobile_number",
+    "pay_in_app", "paypal_sandbox",
 }
 
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Pressable, ScrollView, ActivityIndicator, Image } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator, Image, Switch } from 'react-native';
 import { AppText as Text } from '@/src/components/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -12,7 +12,7 @@ import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 import { notify, confirmAction } from '@/src/utils/alert';
 
 /** Admin screen to configure UPI (VPA + optional static QR code, e.g. from
- * PhonePe/GPay) and Stripe (secret + webhook key) without touching env vars
+ * PhonePe/GPay), PayPal and Stripe (secret + webhook key) without touching env vars
  * or redeploying. See backend server.py's _payment_settings helper and
  * /admin/payment-settings routes. Stripe keys are write-only here -- once
  * saved, the backend never echoes the full value back, only whether one is
@@ -34,6 +34,31 @@ export default function AdminPaymentSettings() {
   const [stripeKeyInput, setStripeKeyInput] = useState('');
   const [stripeWebhookInput, setStripeWebhookInput] = useState('');
 
+  const [paypal, setPaypal] = useState<{ set: boolean; last4: string | null; sandbox: boolean }>({ set: false, last4: null, sandbox: false });
+  const [paypalId, setPaypalId] = useState('');
+  const [paypalSecret, setPaypalSecret] = useState('');
+  const [paypalTest, setPaypalTest] = useState(false);
+  const [inApp, setInApp] = useState(true);
+
+  const showPaypal = (s: any) => setPaypal({ set: s.paypal_set, last4: s.paypal_client_id_last4, sandbox: s.paypal_sandbox });
+  const savePaypal = async () => {
+    setSaving(true);
+    try {
+      showPaypal(await adminApi('/admin/payment-settings', { method: 'PUT', body: { paypal_client_id: paypalId.trim(), paypal_secret: paypalSecret.trim(), paypal_sandbox: paypalTest } }));
+      setPaypalId(''); setPaypalSecret('');
+      notify('Saved', 'PayPal accepted these keys. Sellers can now pay with PayPal.');
+    } catch (e: any) { notify('Could not save', e.message); } finally { setSaving(false); }
+  };
+  const clearPaypal = () => confirmAction('Remove PayPal?', 'PayPal stops being offered until you add keys again.', {
+    text: 'Remove', style: 'destructive', onPress: async () => {
+      try { showPaypal(await adminApi('/admin/payment-settings', { method: 'PUT', body: { clear_paypal: true } })); } catch (e: any) { notify('Could not remove', e.message); }
+    },
+  });
+  const changeInApp = async (on: boolean) => {
+    setInApp(on);
+    try { await adminApi('/admin/payment-settings', { method: 'PUT', body: { pay_in_app: on } }); } catch (e: any) { setInApp(!on); notify('Could not save', e.message); }
+  };
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -44,6 +69,8 @@ export default function AdminPaymentSettings() {
       setStripeKeySet(s.stripe_secret_key_set);
       setStripeKeyLast4(s.stripe_secret_key_last4);
       setStripeWebhookSet(s.stripe_webhook_secret_set);
+      showPaypal(s);
+      setInApp(s.pay_in_app);
     } catch (e: any) {
       notify('Could not load payment settings', e.message);
     } finally { setLoading(false); }
@@ -80,7 +107,7 @@ export default function AdminPaymentSettings() {
   const removeQr = () => {
     confirmAction(
       'Remove QR code?',
-      'Sellers will fall back to the auto-generated UPI payment link instead.',
+      'Sellers will see a QR code made from your UPI ID, with the amount filled in.',
       { text: 'Remove', style: 'destructive', onPress: async () => {
         try {
           await adminApi('/admin/payment-settings', { method: 'PUT', body: { clear_upi_qr_image_url: true } });
@@ -154,6 +181,16 @@ export default function AdminPaymentSettings() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.sectionTitle}>Pay buttons in the phone app</Text>
+            <Text style={[styles.helper, { marginBottom: 0 }]}>Off: the phone app only offers to contact you, and sellers pay on the website. Google and Apple have rules about payments inside apps.</Text>
+          </View>
+          <Switch testID="pay-in-app" accessibilityLabel="Pay buttons in the phone app" value={inApp} onValueChange={changeInApp} />
+        </View>
+
+        <View style={styles.divider} />
+
         <Text style={styles.sectionTitle}>UPI (India)</Text>
         <Text style={styles.helper}>
           Sellers pay this VPA directly from PhonePe, GPay, or any UPI app and submit the transaction reference for
@@ -166,8 +203,8 @@ export default function AdminPaymentSettings() {
         <View style={{ height: 24 }} />
         <Text style={styles.subTitle}>QR code (optional)</Text>
         <Text style={styles.helper}>
-          Upload the static QR code from your PhonePe/GPay merchant app (or any UPI QR) so sellers can scan it
-          directly instead of relying on the auto-generated payment link.
+          Sellers already see a QR code made from your UPI ID with the exact amount filled in. Upload your own only if
+          you want that shown instead. Sellers then type the amount themselves.
         </Text>
         {qrImageUrl ? (
           <View style={{ alignItems: 'center', marginBottom: 12 }}>
@@ -186,6 +223,29 @@ export default function AdminPaymentSettings() {
             )}
           </Pressable>
         )}
+
+        <View style={styles.divider} />
+
+        <Text style={styles.sectionTitle}>PayPal (other countries)</Text>
+        <Text style={styles.helper}>
+          Automatic: the plan turns on as soon as PayPal has the money. In the PayPal developer dashboard, open Apps &
+          Credentials, choose Live, create an app and copy its client ID and secret here.
+        </Text>
+        <View style={styles.statusRow}>
+          <Ionicons name={paypal.set ? 'checkmark-circle' : 'close-circle-outline'} size={18} color={paypal.set ? theme.color.success : theme.color.onSurfaceMuted} />
+          <Text testID="paypal-status" style={styles.statusText}>{paypal.set ? `Connected (••••${paypal.last4})` : 'Not connected'}</Text>
+        </View>
+        {paypal.sandbox ? <Text style={[styles.helper, { color: theme.color.error, fontWeight: '700' }]}>Test mode: plans turn on without real money. Use live keys before sellers pay.</Text> : null}
+        <FormField testID="paypal-id-input" label="PayPal client ID" value={paypalId} onChangeText={setPaypalId} autoCapitalize="none" autoCorrect={false} />
+        <FormField testID="paypal-secret-input" label="PayPal secret" secureTextEntry value={paypalSecret} onChangeText={setPaypalSecret} autoCapitalize="none" />
+        <View style={[styles.statusRow, { justifyContent: 'space-between' }]}>
+          <Text style={styles.statusText}>These are sandbox (test) keys</Text>
+          <Switch testID="paypal-sandbox" accessibilityLabel="These are sandbox (test) keys" value={paypalTest} onValueChange={setPaypalTest} />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}><PrimaryButton testID="paypal-save" title="Check and save" onPress={savePaypal} loading={saving} variant="secondary" /></View>
+          {paypal.set ? <Pressable testID="paypal-clear" onPress={clearPaypal} style={styles.clearBtn}><Text style={styles.clearBtnText}>Remove</Text></Pressable> : null}
+        </View>
 
         <View style={styles.divider} />
 

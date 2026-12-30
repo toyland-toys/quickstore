@@ -53,7 +53,7 @@ export default function AdminRevenue() {
           renderItem={(p) => (
             <View style={ui.card}>
               <View style={ui.row}><Text style={[ui.cardTitle, { flex: 1 }]} numberOfLines={1}>{p.seller}</Text><Text style={ui.cardTitle}>{money(p.amount, p.currency)}</Text></View>
-              <Text style={ui.sub}>{p.plan} · {p.source === 'upi' ? 'UPI' : 'Card'} · {when(p.at)}</Text>
+              <Text style={ui.sub}>{p.plan} · {p.source === 'upi' ? 'UPI' : p.source === 'paypal' ? 'PayPal' : 'Card'} · {when(p.at)}</Text>
             </View>
           )}
         />

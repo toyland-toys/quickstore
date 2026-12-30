@@ -133,7 +133,7 @@ export default function Admin() {
               {who.role === 'owner' ? (
                 <>
                   <MenuRow testID="admin-logins-btn" icon="key-outline" title="Admin logins" sub="Add people to this panel, choose what they can do, or remove them" onPress={() => router.push('/admin-logins')} />
-                  <MenuRow testID="admin-payment-settings-btn" icon="card-outline" title="Payment settings" sub="Set your UPI ID/QR code and Stripe keys" onPress={() => router.push('/admin-payment-settings')} />
+                  <MenuRow testID="admin-payment-settings-btn" icon="card-outline" title="Payment settings" sub="Set your UPI ID, PayPal and Stripe keys" onPress={() => router.push('/admin-payment-settings')} />
                 </>
               ) : <MenuRow testID="admin-my-pin-btn" icon="keypad-outline" title="Change my PIN" onPress={() => router.push('/admin-logins')} />}
               {support ? null : <MenuRow testID="admin-settings-btn" icon="settings-outline" title="Settings" sub={who.role === 'owner' ? 'SMS, your PIN, support contact and app links' : 'Support contact and app links'} onPress={() => router.push('/admin-settings')} />}

@@ -1,5 +1,11 @@
 # Subscriptions (Apple / Google Play)
 
+> **How sellers pay today:** UPI in India (they send the reference number and an
+> admin approves it), PayPal or Stripe elsewhere (automatic), or by contacting
+> us. All of it is set up in the admin panel under Payment settings; see
+> `backend/plan_payments.py` and `backend/payments.py`. The Apple and Google
+> purchase code described below is kept but not used by the app.
+
 Mobile-only billing: there is no web checkout. Every seller is auto-enrolled
 in a 10-day, unlimited-products Free trial at signup. Paid plans are only
 ever purchased as a native Apple or Google subscription from the app, then

@@ -42,11 +42,16 @@ def upi_payment_details(*, amount_inr: int, note: str, vpa: str, payee_name: str
         f"upi://pay?pa={quote(vpa)}&pn={quote(payee_name)}"
         f"&am={amount_inr}&cu=INR&tn={quote(note)}"
     )
+    import segno
     return {
         "vpa": vpa,
         "payee_name": payee_name,
         "amount_inr": amount_inr,
         "upi_link": upi_link,
+        # Opens PhonePe itself, rather than whichever UPI app the phone picks.
+        "phonepe_link": "phonepe://" + upi_link.removeprefix("upi://"),
+        # A PNG, because the phone app can't draw an SVG.
+        "qr": segno.make(upi_link, error="m").png_data_uri(scale=8, border=2),
     }
 
 

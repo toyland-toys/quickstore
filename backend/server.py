@@ -551,6 +551,10 @@ def _payment_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
         "upi_qr_image_url": settings.get("upi_qr_image_url"),
         "stripe_secret_key": settings.get("stripe_secret_key") or config.STRIPE_SECRET_KEY,
         "stripe_webhook_secret": settings.get("stripe_webhook_secret") or config.STRIPE_WEBHOOK_SECRET,
+        "paypal_client_id": settings.get("paypal_client_id") or "",
+        "paypal_secret": settings.get("paypal_secret") or "",
+        "paypal_sandbox": bool(settings.get("paypal_sandbox")),
+        "pay_in_app": settings.get("pay_in_app", True),
     }
 
 def new_shop(title: str = "", whatsapp_number: str = "") -> Dict[str, Any]:
@@ -1702,6 +1706,11 @@ class AdminPaymentSettingsUpdate(BaseModel):
     clear_stripe_secret_key: bool = False
     stripe_webhook_secret: Optional[str] = None
     clear_stripe_webhook_secret: bool = False
+    paypal_client_id: Optional[str] = Field(None, max_length=200)
+    paypal_secret: Optional[str] = Field(None, max_length=200)
+    paypal_sandbox: bool = False  # PayPal's test site; saved together with the keys
+    clear_paypal: bool = False
+    pay_in_app: Optional[bool] = None  # off: the phone app only offers to contact us
 
 def _payment_settings_view(settings: Dict[str, Any]) -> Dict[str, Any]:
     """The admin-facing shape -- never echoes a Stripe secret back, only
@@ -1715,6 +1724,10 @@ def _payment_settings_view(settings: Dict[str, Any]) -> Dict[str, Any]:
         "stripe_secret_key_set": bool(pay["stripe_secret_key"]),
         "stripe_secret_key_last4": pay["stripe_secret_key"][-4:] if pay["stripe_secret_key"] else None,
         "stripe_webhook_secret_set": bool(pay["stripe_webhook_secret"]),
+        "paypal_set": bool(pay["paypal_client_id"] and pay["paypal_secret"]),
+        "paypal_client_id_last4": pay["paypal_client_id"][-4:] or None,
+        "paypal_sandbox": pay["paypal_sandbox"],
+        "pay_in_app": pay["pay_in_app"],
     }
 
 @api.get("/admin/payment-settings")
@@ -1746,6 +1759,19 @@ async def admin_update_payment_settings(body: AdminPaymentSettingsUpdate, s: Dic
         update["stripe_webhook_secret"] = ""
     elif body.stripe_webhook_secret:
         update["stripe_webhook_secret"] = body.stripe_webhook_secret.strip()
+    if body.clear_paypal:
+        update.update({"paypal_client_id": "", "paypal_secret": "", "paypal_sandbox": False})
+    elif body.paypal_client_id or body.paypal_secret:
+        client_id, secret = (body.paypal_client_id or "").strip(), (body.paypal_secret or "").strip()
+        if not client_id or not secret:
+            raise HTTPException(400, "Enter both the PayPal client ID and the secret")
+        try:
+            await plan_payments.PayPal(client_id, secret, body.paypal_sandbox).check_keys()
+        except plan_payments.PayPalError as exc:
+            raise HTTPException(400, str(exc))
+        update.update({"paypal_client_id": client_id, "paypal_secret": secret, "paypal_sandbox": body.paypal_sandbox})
+    if body.pay_in_app is not None:
+        update["pay_in_app"] = body.pay_in_app
     if update:
         await db.settings.update_one({"id": "global"}, {"$set": update})
     return _payment_settings_view(await get_settings())
@@ -2271,7 +2297,12 @@ async def billing_plans():
 
 @api.get("/billing/me")
 async def billing_me(user=Depends(current_user)):
+    await plan_payments.settle_for(user["id"])
+    user = await db.users.find_one({"id": user["id"]}, {"_id": 0}) or user
     status = await _status_for(user)
+    # Which way of paying to show first. The seller can switch.
+    status["pays_in"] = "INR" if re.match(r"^(?:\+91)?\d{10}$", user["mobile_number"]) else "USD"
+    status["unsettled"] = await plan_payments.unsettled(user)
     # Tells the app whether it's safe to offer the dev-subscribe shortcut
     # below instead of a real store purchase -- see that endpoint's docstring.
     status["dev_mode"] = not config.IS_PRODUCTION
@@ -2630,7 +2661,10 @@ async def billing_payment_methods():
     """Tells the app which alternative payment methods are available, so it
     only offers ones that are actually configured."""
     pay = _payment_settings(await get_settings())
-    return {"upi_available": bool(pay["upi_vpa"]), "stripe_available": bool(pay["stripe_secret_key"])}
+    return {
+        "upi_available": bool(pay["upi_vpa"]), "stripe_available": bool(pay["stripe_secret_key"]),
+        "paypal_available": bool(pay["paypal_client_id"] and pay["paypal_secret"]), "in_app": pay["pay_in_app"],
+    }
 
 @api.get("/billing/upi/details")
 async def billing_upi_details(plan: str, coupon: Optional[str] = None, user=Depends(current_user)):
@@ -2646,7 +2680,7 @@ async def billing_upi_details(plan: str, coupon: Optional[str] = None, user=Depe
     pay = _payment_settings(await get_settings())
     try:
         details = payments.upi_payment_details(
-            amount_inr=amount_inr, note=f"NowSell {plan} plan", vpa=pay["upi_vpa"], payee_name=pay["upi_payee_name"],
+            amount_inr=amount_inr, note=f"NowSell {plan} {user.get('handle') or user['mobile_number']}"[:50], vpa=pay["upi_vpa"], payee_name=pay["upi_payee_name"],
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc))
@@ -2782,50 +2816,39 @@ async def admin_reject_payment_request(request_id: str, s: Dict[str, Any] = Depe
 class StripeCheckoutRequest(BaseModel):
     plan: str
     coupon_code: Optional[str] = None
+    web: bool = False
 
 @api.post("/billing/stripe/checkout")
 async def create_stripe_checkout(body: StripeCheckoutRequest, request: Request, user=Depends(current_user)):
     pay = _payment_settings(await get_settings())
     if not pay["stripe_secret_key"]:
         raise HTTPException(400, "Stripe is not configured")
-    if body.plan not in await plan_store.paid_plan_keys(db):
-        raise HTTPException(400, f"Unknown plan: {body.plan}")
-    plan = await plan_store.live_plan_or_default(db, body.plan)
-    price_usd_year = plan["price_usd_year"]
-    coupon_code = None
-    if body.coupon_code:
-        coupon_doc = await _validate_coupon(body.coupon_code, body.plan)
-        price_usd_year = _apply_coupon_discount(price_usd_year, coupon_doc, "usd")
-        coupon_code = coupon_doc["code"]
-    base = _absolute_url(request, "/api/billing/stripe")
+    price = await plan_payments.price_usd(body.plan, body.coupon_code)
+    base, web = _absolute_url(request, "/api/billing/stripe"), "?web=1" if body.web else ""
     try:
         checkout_url = payments.create_checkout_session(
             plan=body.plan,
-            plan_name=plan["name"],
-            price_usd_year=price_usd_year,
+            plan_name=price["plan"]["name"],
+            price_usd_year=price["amount"],
             seller_id=user["id"],
-            coupon_code=coupon_code,
+            coupon_code=price["coupon"],
             secret_key=pay["stripe_secret_key"],
-            success_url=f"{base}/success",
-            cancel_url=f"{base}/cancel",
+            success_url=f"{base}/success{web}",
+            cancel_url=f"{base}/cancel{web}",
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return {"checkout_url": checkout_url}
 
 @api.get("/billing/stripe/success", response_class=HTMLResponse)
-async def stripe_checkout_success():
+async def stripe_checkout_success(request: Request):
     # Cosmetic only -- the webhook below is what actually grants the plan,
     # so this page just tells the seller to go back to the app.
-    return "<html><body style='font-family:sans-serif;text-align:center;padding:60px 20px'>" \
-           "<h2>Payment received</h2><p>Your plan will update in the app shortly. You can close this page.</p>" \
-           "</body></html>"
+    return plan_payments.payment_page(request, "Payment received", "Your plan turns on within a minute.")
 
 @api.get("/billing/stripe/cancel", response_class=HTMLResponse)
-async def stripe_checkout_cancel():
-    return "<html><body style='font-family:sans-serif;text-align:center;padding:60px 20px'>" \
-           "<h2>Payment cancelled</h2><p>No charge was made. You can close this page and try again in the app.</p>" \
-           "</body></html>"
+async def stripe_checkout_cancel(request: Request):
+    return plan_payments.payment_page(request, "Payment cancelled", "No charge was made.")
 
 @api.post("/billing/stripe/webhook")
 async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Header(None, alias="Stripe-Signature")):
@@ -2896,6 +2919,7 @@ import admin_logins  # noqa: E402,F401
 import site_pages  # noqa: E402,F401
 import languages  # noqa: E402,F401
 import prepared_shops  # noqa: E402,F401
+import plan_payments  # noqa: E402,F401
 
 app.include_router(api)
 
@@ -3024,6 +3048,8 @@ async def on_startup():
     await db.discounts.create_index([("seller_id", 1), ("code", 1)], unique=True)
     await db.team_members.create_index("seller_id")
     await db.payments.create_index("ref", unique=True)
+    await db.paypal_orders.create_index("id", unique=True)
+    await db.paypal_orders.create_index("seller_id")
     await db.admin_activity.create_index([("at", -1)])
     await db.admin_logins.create_index("key", unique=True)
     await db.languages.create_index("code", unique=True)

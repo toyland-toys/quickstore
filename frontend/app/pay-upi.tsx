@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Pressable, ScrollView, ActivityIndicator, Linking, Image } from 'react-native';
+import { View, Pressable, ScrollView, ActivityIndicator, Linking, Image, Platform } from 'react-native';
 import { Text } from '@/src/i18n';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -11,12 +11,9 @@ import { PrimaryButton } from '@/src/components/PrimaryButton';
 import { pickAndUploadImage } from '@/src/utils/pickAndUploadImage';
 import { notify } from '@/src/utils/alert';
 
-/** Manual UPI payment for Indian sellers: Apple/Google IAP is still the
- * default way to pay, this is an opt-in alternative for sellers whose store
- * payment method isn't working. There is no gateway API to confirm UPI
- * automatically, so the seller pays the shown VPA directly and submits a
- * reference here; an admin approves it from the dashboard (see
- * app/admin-payments.tsx), which is what actually grants the plan. */
+/** UPI has no way to tell us a payment arrived, so the seller pays, then sends
+ * the reference number here, and an admin approves it (app/admin-payments.tsx),
+ * which is what turns the plan on. */
 export default function PayUpi() {
   useThemeMode();
   const router = useRouter();
@@ -68,8 +65,8 @@ export default function PayUpi() {
     }
   };
 
-  const openUpiApp = () => {
-    if (details?.upi_link) Linking.openURL(details.upi_link).catch(() => {});
+  const openPay = (link: string, missing: string) => {
+    Linking.openURL(link).catch(() => notify('Could not open the app', missing));
   };
 
   const attachScreenshot = async () => {
@@ -138,13 +135,18 @@ export default function PayUpi() {
               <Text style={styles.sub}>Pay to</Text>
               <Text style={styles.vpa}>{details.vpa}</Text>
               <Text style={styles.sub}>{details.payee_name}</Text>
-              {details.qr_image_url ? (
-                <View style={{ alignItems: 'center', marginVertical: 12 }}>
-                  <Image source={{ uri: details.qr_image_url }} style={styles.qrImage} />
-                  <Text style={styles.sub}>Scan with any UPI app</Text>
+              <View style={{ alignItems: 'center', marginVertical: 12 }}>
+                <Image testID="pay-upi-qr" source={{ uri: details.qr_image_url || details.qr }} resizeMode="contain" style={styles.qrImage} />
+                <Text style={[styles.sub, { textAlign: 'center' }]}>
+                  {details.qr_image_url ? `Scan with any UPI app and enter ₹${details.amount_inr.toLocaleString('en-IN')}` : 'Scan with any UPI app. The amount is filled in.'}
+                </Text>
+              </View>
+              {Platform.OS === 'web' ? null : (
+                <View style={{ gap: 10 }}>
+                  <PrimaryButton testID="pay-upi-phonepe" title="Pay with PhonePe" onPress={() => openPay(details.phonepe_link, 'PhonePe is not on this phone. Use another UPI app, or scan the QR code from another phone.')} />
+                  <PrimaryButton testID="pay-upi-open-app" variant="secondary" title="Another UPI app" onPress={() => openPay(details.upi_link, 'No UPI app was found. Pay to the UPI ID above, or scan the QR code from another phone.')} />
                 </View>
-              ) : null}
-              <PrimaryButton testID="pay-upi-open-app" title="Open UPI app to pay" onPress={openUpiApp} />
+              )}
             </View>
 
             {!details.coupon_applied && (
@@ -206,7 +208,7 @@ const styles = themed(() => ({
   applyCouponText: { color: theme.color.brand, fontWeight: '700', fontSize: 13 },
   sub: { fontSize: 12, color: theme.color.onSurfaceMuted, marginTop: 6 },
   vpa: { fontSize: 16, fontWeight: '700', marginBottom: 12 },
-  qrImage: { width: 180, height: 180, borderRadius: 12, borderWidth: 1, borderColor: theme.color.border },
+  qrImage: { width: 200, height: 200, borderRadius: 12, backgroundColor: '#FFFFFF' },
   sectionTitle: { fontSize: 14, fontWeight: '700', marginBottom: 6 },
   helper: { color: theme.color.onSurfaceMuted, fontSize: 12, marginBottom: 14 },
   attachBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 },

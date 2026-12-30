@@ -552,5 +552,19 @@
  "Add a fingerprint or Face ID in your phone's settings first",
  "Your shop is paused. Buyers can't see it right now. Contact support to open it again.",
  "Your plan has ended. Your shop is closed and nothing can be changed, but everything is kept. Tap to choose a plan.",
- "Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew."
+ "Your plan has ended. The shop is closed and nothing can be changed, but everything is kept. Ask the account owner to renew.",
+ "Could not open the app",
+ "Scan with any UPI app and enter ₹{0}",
+ "Scan with any UPI app. The amount is filled in.",
+ "Pay with PhonePe",
+ "Another UPI app",
+ "PhonePe is not on this phone. Use another UPI app, or scan the QR code from another phone.",
+ "No UPI app was found. Pay to the UPI ID above, or scan the QR code from another phone.",
+ "India (₹)",
+ "Other countries ($)",
+ "Could not start the payment",
+ "We're checking your payment. Your plan turns on once it is confirmed, so there is no need to pay again.",
+ "We could not find your last UPI payment. Check the reference number and send it again, or contact us.",
+ "Billed annually at {0}/year",
+ "Pay with PayPal"
 ]

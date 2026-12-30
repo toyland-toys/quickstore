@@ -479,11 +479,11 @@ class TestAlternativePayments:
         monkeypatch.setattr(config, "UPI_VPA", "")
         monkeypatch.setattr(config, "STRIPE_SECRET_KEY", "")
         r = client.get("/api/billing/payment-methods")
-        assert r.json() == {"upi_available": False, "stripe_available": False}
+        assert r.json() == {"upi_available": False, "stripe_available": False, "paypal_available": False, "in_app": True}
 
         monkeypatch.setattr(config, "UPI_VPA", "team@okaxis")
         r = client.get("/api/billing/payment-methods")
-        assert r.json() == {"upi_available": True, "stripe_available": False}
+        assert r.json() == {"upi_available": True, "stripe_available": False, "paypal_available": False, "in_app": True}
 
     def test_upi_details_require_upi_configured(self, client, monkeypatch):
         import config
